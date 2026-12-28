@@ -1,7 +1,7 @@
 """Builds the plugin zip and repo.json for one release. Called by workflows/release.yml.
 
 usage: release.py version          print the version from the project file
-       release.py pack <dalamud>   write dist/ClothingDamage.zip, dist/notes.md, repo.json and the README links
+       release.py pack <dalamud>   write dist/ClothingDamage.zip, dist/notes.md and repo.json
 """
 import json, os, pathlib, re, sys, time, zipfile
 
@@ -18,7 +18,6 @@ def version():
 
 def pack(dalamud):
     repo = os.environ["GITHUB_REPOSITORY"]
-    branch = os.environ.get("BRANCH", "main")
     v = version()
     url = f"https://github.com/{repo}"
     manifest = json.loads((project / f"{NAME}.json").read_text(encoding="utf-8"))
@@ -47,10 +46,6 @@ def pack(dalamud):
         "DownloadLinkInstall": link, "DownloadLinkUpdate": link, "DownloadLinkTesting": link,
     }
     (root / "repo.json").write_text(json.dumps([entry], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-    readme = root / "README.md"
-    raw = f"https://raw.githubusercontent.com/{repo}/{branch}/repo.json"
-    readme.write_text(re.sub(r"https://raw\.githubusercontent\.com/\S+?/repo\.json", raw, readme.read_text(encoding="utf-8")), encoding="utf-8")
 
 
 if sys.argv[1] == "version":

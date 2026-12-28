@@ -23,8 +23,10 @@ You need [XIVLauncher](https://goatcorp.github.io/) with Dalamud, and [Penumbra]
 2. Under **Custom Plugin Repositories**, paste this link, press **+**, and save:
 
    ```
-   https://raw.githubusercontent.com/SkulledRabbit/ClothingDamage/main/repo.json
+   https://raw.githubusercontent.com/SkulledRabbit/FFXIVmods/main/repo.json
    ```
+
+   It holds [all of my plugins](https://github.com/SkulledRabbit/FFXIVmods), and you choose which to install.
 3. Type `/xlplugins`, search for **Clothing Damage**, and install it.
 
 Optional:
@@ -34,6 +36,8 @@ Optional:
 | Glamourer | Used by the sync plugins below, and helps them notice changes |
 | Lightless Sync or Sundouleia | Players you are paired with see your torn gear |
 | Moodles | A status on your character that describes the damage |
+
+**Installed from this plugin's own link?** That link keeps working, so you don't have to change anything. Just don't add both.
 
 **Coming from Gear Ripper?** That was this plugin's earlier name. Remove it from your dev plugins first, or both will run at once. Your settings are carried over the first time this version starts.
 
