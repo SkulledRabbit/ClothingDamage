@@ -1,0 +1,637 @@
+using System.Diagnostics;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.SubKinds;
+using Dalamud.Plugin.Services;
+using ClothingDamage.Core;
+
+namespace ClothingDamage;
+
+/// <summary> Turns lost health or durability into rips and keeps the character's gear in step with them. </summary>
+public sealed class Destroyer : IDisposable
+{
+    public sealed class Slot
+    {
+        public uint Equipped;
+        public Game.Source? Source;
+        public Garment? Garment;
+        public List<Rip> Rips = [];
+        public string? File;
+        public bool Destroyed;
+        public string? Problem;
+        public float Remaining = 1;
+        public long BuildMs;
+        public string Reload = "";
+        // Counts up while waiting for the game to show File, or the original when File is null.
+        public int WaitFrames = -1;
+    }
+
+    private static readonly int[] Weight = [1, 4, 1, 3, 1];
+
+    private readonly Config _config;
+    private readonly Game _game;
+    private readonly Moodles _moodles;
+    private readonly IFramework _framework;
+    private readonly IObjectTable _objects;
+    private readonly IClientState _client;
+    private readonly ICondition _condition;
+    private readonly IPluginLog _log;
+    public readonly Store Store;
+    private readonly Random _rng = new();
+    private readonly CancellationTokenSource _stop = new();
+
+    public readonly Slot[] Slots = [new(), new(), new(), new(), new()];
+    public readonly HealthTracker Health = new();
+    public readonly RipBatch Batch = new();
+    // Taking torn gear off doesn't mend it.
+    private readonly Dictionary<(int Slot, uint Equipped, ushort Race), Slot> _wardrobe = [];
+    private readonly Queue<(int? Slot, RipStyle? Style)> _pending = [];      // null means random
+    private readonly (uint Item, float Durability)?[] _worn = new (uint, float)?[5];
+    private int _heal;
+    private Task<Action>? _job;
+    private uint _jobId;
+    private ushort _race;
+    private int _generation, _frame, _reloadAll = -1;
+    private string _hiding = "";
+    private bool _fought, _dead, _wasFighting, _sanctuary = true;
+    private DateTime _calmSince = DateTime.UtcNow, _lastBuild, _changed = DateTime.UtcNow;
+
+    public string LastError { get; private set; } = "";
+    public string MoodlesProblem => _moodles.Problem;
+    public Role CurrentRole { get; private set; }
+    public uint CurrentJob => _jobId;
+    public string CurrentJobName { get; private set; } = "";
+    public Profile Profile => _config.For(_jobId, CurrentRole);
+
+    private bool FollowsItems => Active && Profile.Mode is TriggerMode.Durability;
+
+    private bool Active => _config.Enabled && Profile.Enabled && !_client.IsPvP;
+
+    public Destroyer(Config config, Game game, Moodles moodles, IFramework framework, IObjectTable objects, IClientState client, ICondition condition,
+        IPluginLog log, string folder)
+    {
+        (_config, _game, _moodles, _framework, _objects, _client, _condition, _log) = (config, game, moodles, framework, objects, client, condition, log);
+        Store = new Store(Path.Combine(folder, "cache"), m => log.Verbose(m));
+        framework.Update += Tick;
+        client.TerritoryChanged += ZoneChanged;
+        client.Logout += LoggedOut;
+    }
+
+    public static Role RoleOf(Lumina.Excel.Sheets.ClassJob job)
+        => job.Role switch
+        {
+            1                           => Role.Tank,
+            2                           => Role.Melee,
+            3 when job.PrimaryStat is 4 => Role.Caster,
+            3                           => Role.PhysicalRanged,
+            4                           => Role.Healer,
+            _                           => Role.CraftingGathering,
+        };
+
+    private void ZoneChanged(uint _)
+    {
+        Health.Reset();
+        _moodles.Forget();
+        if (_config.RepairOnZoneChange)
+            AutoRepair();
+    }
+
+    private void LoggedOut(int _, int __)
+    {
+        Repair();
+        Health.Reset();
+        _moodles.Forget();
+        Array.Clear(_worn);
+    }
+
+    public void AddRips(int count, int? slot = null, RipStyle? style = null)
+    {
+        for (var i = 0; i < count && _pending.Count < 100; ++i)
+            _pending.Enqueue((slot, style));
+    }
+
+    /// <summary> Take some rips back, one random torn piece at a time. </summary>
+    public void Mend(int count) => _heal = Math.Min(100, _heal + count);
+
+    private void Fail(string where, Exception e)
+    {
+        LastError = $"{where}: {e.Message}";
+        _log.Error(e, where);
+    }
+
+    private void Tick(IFramework _)
+    {
+        try
+        {
+            ++_frame;
+            if (_job is { IsCompleted: true } done)
+            {
+                _job = null;
+                if (done.IsCompletedSuccessfully)
+                    done.Result();
+                else if (done.Exception != null)
+                    Fail("Building the torn gear failed", done.Exception.GetBaseException());
+            }
+            if (_objects.LocalPlayer is not { } player || !_client.IsLoggedIn)
+            {
+                _changed = DateTime.UtcNow;
+                return;
+            }
+
+            WatchHealth(player);
+            if (_frame % 15 == 0)
+                WatchDurability();
+            if (!Game.Ready(player.Address))
+            {
+                _changed = DateTime.UtcNow;
+                return;
+            }
+            if (_frame % 20 == 0)
+            {
+                WatchGear(player.Address);
+                WatchSanctuary();
+                UpdateStatus();
+            }
+            _moodles.Tick();
+            WatchReload(player.Address);
+            if (_job == null && DateTime.UtcNow - _lastBuild > TimeSpan.FromSeconds(_config.Share ? _config.ShareSeconds : 0.75) && Settled(player.Address))
+                StartJob(player.Address);
+        }
+        catch (Exception e)
+        {
+            Fail("Update failed", e);
+            _pending.Clear();
+            _heal = 0;
+        }
+    }
+
+    private void WatchHealth(IPlayerCharacter player)
+    {
+        if (_jobId != player.ClassJob.RowId)
+        {
+            _jobId = player.ClassJob.RowId;
+            CurrentRole = RoleOf(player.ClassJob.Value);
+            CurrentJobName = player.ClassJob.Value.Abbreviation.ToString();
+            Health.Reset();
+        }
+
+        var fighting = _condition[ConditionFlag.InCombat];
+        if (fighting)
+            (_fought, _calmSince) = (true, DateTime.UtcNow);
+        else if (_fought && _config.RepairAfterCombatSeconds > 0 && DateTime.UtcNow - _calmSince > TimeSpan.FromSeconds(_config.RepairAfterCombatSeconds))
+        {
+            _fought = false;
+            AutoRepair();
+        }
+
+        var p = Profile;
+        var (hurt, healed) = Health.Update(player.CurrentHp, player.MaxHp, p);
+        var dead = player.CurrentHp == 0;
+        var died = dead && !_dead;
+        _dead = dead;
+        if (died && _config.RepairOnDeath)
+        {
+            AutoRepair();
+            return;
+        }
+
+        if (Active && p.Mode is not TriggerMode.Durability && (fighting || _wasFighting || !_config.OnlyInCombat))
+        {
+            if (hurt > 0)
+                AddRips(Batch.Add(hurt * p.RipsPerStep, p.ShowAfter));
+            if (died)
+                AddRips(p.DeathRips + Batch.Flush());
+            if (healed > 0)
+                Mend(healed * p.HealedPerStep);
+        }
+        // Don't leave saved-up rips hanging once the fight is over.
+        if (!fighting && _wasFighting && Batch.Waiting > 0)
+            AddRips(Batch.Flush());
+        _wasFighting = fighting;
+    }
+
+    private void WatchDurability()
+    {
+        for (var i = 0; i < 5; ++i)
+        {
+            var now = Game.Durability(i);
+            if (_config.RepairWithItem && !FollowsItems && now is { } n && _worn[i] is { } w && n.Item == w.Item && n.Durability > w.Durability + 0.001f)
+                RepairSlot(i);
+            if (now != null)
+                _worn[i] = now;
+        }
+    }
+
+    private void WatchSanctuary()
+    {
+        var now = Game.InSanctuary;
+        if (now && !_sanctuary && _config.RepairInSanctuary)
+            AutoRepair();
+        _sanctuary = now;
+    }
+
+    private void WatchGear(nint player)
+    {
+        var race = Game.Race(player);
+        var changed = false;
+        if (Enumerable.Range(0, 5).Any(i => Slots[i].Equipped != Game.Equipped(player, i)) || _race != race)
+        {
+            _changed = DateTime.UtcNow;
+            // One piece can hide another, so a piece that couldn't be torn before may be fine now.
+            foreach (var s in Slots.Where(s => s.Source == null))
+                s.Problem = null;
+        }
+        for (var i = 0; i < 5; ++i)
+        {
+            var now = Game.Equipped(player, i);
+            if (Slots[i].Equipped == now && _race == race)
+                continue;
+            if (Slots[i].File != null)
+            {
+                _wardrobe[(i, Slots[i].Equipped, _race)] = Slots[i];
+                changed = true;
+            }
+            if (_wardrobe.Remove((i, now, race), out var old))
+            {
+                old.WaitFrames = 0;
+                changed = true;
+            }
+            Slots[i] = old ?? new Slot { Equipped = now };
+            ++_generation;
+        }
+        _race = race;
+        if (changed)
+            Publish();
+    }
+
+    private void UpdateStatus()
+    {
+        var worn = Enumerable.Range(0, 5).Where(i => _config.Slots[i] && (Slots[i].Equipped & 0xFFFF) != 0 && Slots[i].Problem == null).ToList();
+        var left = 1 - _config.DestroyedAtPercent / 100f;
+        // A piece counts as fully torn at the point where it is destroyed.
+        var torn = worn.Count == 0 ? 0 : (int)MathF.Ceiling(worn.Average(i => Slots[i].Destroyed ? 1 : Math.Clamp((1 - Slots[i].Remaining) / left, 0, 1)) * 100 - 0.01f);
+        var message = _config.UseMoodles && torn > 0 ? _config.Messages.Where(m => m.AtPercent <= torn).MaxBy(m => m.AtPercent) : null;
+        if (message == null || message.Title.Length == 0)
+        {
+            _moodles.Hide();
+            return;
+        }
+        var gone = worn.Where(i => Slots[i].Destroyed).Select(i => Game.SlotNames[i].ToLowerInvariant()).ToList();
+        string Fill(string s) => s.Replace("{torn}", torn.ToString()).Replace("{rips}", worn.Sum(i => Slots[i].Rips.Count).ToString())
+            .Replace("{destroyed}", gone.Count == 0 ? "nothing" : string.Join(", ", gone));
+        _moodles.Show(message.Icon == 0 ? DefaultIcon : message.Icon, Fill(message.Title), Fill(message.Text));
+    }
+
+    /// <summary> Used for messages without an icon of their own. </summary>
+    public uint DefaultIcon { get; set; }
+
+    private void Publish()
+    {
+        var torn = Enumerable.Range(0, 5).Where(i => Slots[i] is { File: not null, Source: not null }).ToList();
+        List<(ushort, int, ulong)> rules = [];
+        foreach (var i in torn)
+        {
+            var set = (ushort)(Slots[i].Equipped & 0xFFFF);
+            if (Slots[i].Destroyed)
+                rules.Add((set, i, EquipParameters.Gone(i)));
+            else if (i == 0)
+                rules.Add((set, i, EquipParameters.TornHelmet(_game.Rules(set), _config.FlatHair)));
+        }
+        if (torn.Count > 0)
+            _game.Apply(torn.GroupBy(i => Slots[i].Source!.GamePath).ToDictionary(g => g.Key, g => Slots[g.First()].File!), rules);
+        else
+            _game.Remove();
+        // When gear stops hiding other parts, those have to be loaded again as well.
+        var hiding = string.Join(",", rules);
+        if (hiding != _hiding)
+            _reloadAll = 0;
+        _hiding = hiding;
+    }
+
+    /// <summary>
+    /// While clothes are being changed, the game and Penumbra can still report the old model for the new gear.
+    /// Rips wait until everything worn has been on screen for a moment.
+    /// </summary>
+    private bool Settled(nint player)
+    {
+        if (_pending.Count == 0 && _heal == 0 && !FollowsItems)
+            return true;
+        var since = DateTime.UtcNow - _changed;
+        for (var i = 0; i < 5; ++i)
+            if (Slots[i].Equipped != Game.Equipped(player, i) || Slots[i] is { File: null, WaitFrames: >= 0 and < 240 })
+                return false;
+        // Don't wait forever for a model that never arrives.
+        return since > TimeSpan.FromSeconds(0.5) && (!Game.Loading(player) || since > TimeSpan.FromSeconds(10));
+    }
+
+    private bool Usable(nint player, int i)
+    {
+        var s = Slots[i];
+        if (s.Problem != null || (Game.Equipped(player, i) & 0xFFFF) == 0)
+            return false;
+        if (s.Source != null)
+            return true;
+        try
+        {
+            var source = _game.Find(i);
+            // A piece that was just repaired can still have its torn model loaded.
+            if (Store.Owns(source.ActualPath))
+                return false;
+            s.Source = source;
+            return true;
+        }
+        catch (Exception e)
+        {
+            s.Problem = e.Message;
+            _log.Information($"{Game.SlotNames[i]} can't be torn: {e.Message}");
+            return false;
+        }
+    }
+
+    private int Pick(IEnumerable<int> options)
+    {
+        var all = options.SelectMany(i => Enumerable.Repeat(i, Weight[i])).ToList();
+        return all.Count == 0 ? -1 : all[_rng.Next(all.Count)];
+    }
+
+    private sealed record Work(int Index, Slot Slot, string File)
+    {
+        public readonly List<RipStyle?> Add = [];
+        public int Heal;
+        public int? Target;
+    }
+
+    private void StartJob(nint player)
+    {
+        Dictionary<int, Work> plan = [];
+        var mods = _config.Share ? _game.ModFolder : null;
+        Work For(int i) => plan.TryGetValue(i, out var w) ? w : plan[i] = new Work(i, Slots[i], Store.NewFile(Game.SlotNames[i], mods));
+
+        var profile = Profile.Clone();
+        if (Active && profile.Mode is TriggerMode.Durability)
+            for (var i = 0; i < 5; ++i)
+            {
+                if (!_config.Slots[i] || _worn[i] is not { } worn)
+                    continue;
+                var want = profile.RipsAt(worn.Durability);
+                var s = Slots[i];
+                if (want != s.Rips.Count && !(s.Destroyed && want > s.Rips.Count) && Usable(player, i))
+                    For(i).Target = want;
+            }
+
+        while (_pending.TryDequeue(out var wanted))
+        {
+            var i = Pick(Enumerable.Range(0, 5).Where(k => (wanted.Slot is { } w ? w == k : _config.Slots[k]) && !Slots[k].Destroyed && Usable(player, k)));
+            if (i >= 0)
+                For(i).Add.Add(wanted.Style);
+        }
+        for (; _heal > 0; --_heal)
+        {
+            var i = Pick(Enumerable.Range(0, 5).Where(k => Slots[k].Rips.Count > (plan.GetValueOrDefault(k)?.Heal ?? 0)));
+            if (i < 0)
+                break;
+            ++For(i).Heal;
+        }
+        _heal = 0;
+        if (plan.Count == 0)
+            return;
+
+        _lastBuild = DateTime.UtcNow;
+        var generation = _generation;
+        var destroyedAt = _config.DestroyedAtPercent / 100f;
+        var release = _config.SpringBack;
+        var seed = _rng.Next();
+        var mix = new RipMix { Holes = _config.Mix.Holes, Slashes = _config.Mix.Slashes, Claws = _config.Mix.Claws };
+        _job = Task.Run(() =>
+        {
+            var results = plan.Values.Select(w => Tear(w, profile, mix, destroyedAt, release, new Random(seed + w.Index))).ToList();
+            return (Action)(() => Finish(generation, results));
+        }, _stop.Token);
+    }
+
+    private sealed record Result(int Index, Slot Slot, Garment? Garment, List<Rip> Rips, string? File, bool Destroyed, float Remaining, long Ms, string? Problem);
+
+    /// <summary> Runs in the background and only reads the slot. </summary>
+    private Result Tear(Work work, Profile profile, RipMix mix, float destroyedAt, float release, Random rng)
+    {
+        var watch = Stopwatch.StartNew();
+        var (index, slot, file) = work;
+        var rips = slot.Rips.ToList();
+        try
+        {
+            var garment = slot.Garment;
+            if (garment == null)
+            {
+                var bodies = slot.Source!.Bodies.Select(b => new BodySource(_game.Load(b)))
+                    .Concat(slot.Source.Hidden.Select(h => new BodySource(_game.Load(h.Path), h.Attributes))).ToList();
+                garment = new Garment(_game.Load(slot.Source.ActualPath), bodies, index == 1, new TearSettings { Release = release });
+                if (!garment.HasCloth)
+                    return new Result(index, slot, null, rips, null, false, 1, watch.ElapsedMilliseconds, "This piece has no clothing to tear.");
+            }
+
+            // Durability has to match exactly. Otherwise a few extra rips are allowed, because the last bits can be stubborn.
+            var most = work.Target != null ? profile.RipsToDestroy : profile.RipsToDestroy * 3 / 2 + 1;
+            bool Gone() => rips.Count >= most || garment.Remaining <= destroyedAt;
+
+            garment.SetRips(rips);
+            var remove = work.Target is { } t ? Math.Max(0, rips.Count - t) : work.Heal;
+            var add = work.Target is { } u ? Math.Max(0, u - rips.Count) : work.Add.Count;
+            if (remove > 0)
+            {
+                rips.RemoveRange(rips.Count - Math.Min(remove, rips.Count), Math.Min(remove, rips.Count));
+                garment.SetRips(rips);
+                // A destroyed piece comes back with the last rips that used it up.
+                while (work.Target == null && rips.Count > 0 && Gone())
+                {
+                    rips.RemoveAt(rips.Count - 1);
+                    garment.SetRips(rips);
+                }
+            }
+            var gone = rips.Count > 0 && Gone();
+            for (var i = 0; i < add && !gone; ++i)
+            {
+                if (garment.NextRip(rng, rips.Count, profile.RipsToDestroy, destroyedAt, profile.SizeFactor,
+                        (i < work.Add.Count ? work.Add[i] : null) ?? mix.Pick(rng)) is { } rip)
+                {
+                    rips.Add(rip);
+                    garment.SetRips(rips);
+                    gone = Gone();
+                }
+                else
+                {
+                    gone = true;
+                }
+            }
+
+            if (rips.Count == 0)
+                return new Result(index, slot, garment, rips, null, false, 1, watch.ElapsedMilliseconds, null);
+            var model = gone ? null : garment.Model();
+            gone |= model == null;
+            model ??= slot.Source!.Bodies.Count > 0 ? _game.Load(slot.Source.Bodies[0]) : garment.Nothing();
+            File.WriteAllBytes(file, model);
+            return new Result(index, slot, garment, rips, file, gone, gone ? 0 : garment.Remaining, watch.ElapsedMilliseconds, null);
+        }
+        catch (Exception e)
+        {
+            _log.Error(e, $"Tearing {Game.SlotNames[index]} failed");
+            return new Result(index, slot, slot.Garment, slot.Rips, slot.File, slot.Destroyed, slot.Remaining, watch.ElapsedMilliseconds, e.Message);
+        }
+    }
+
+    private void Finish(int generation, List<Result> results)
+    {
+        if (generation != _generation)
+        {
+            // Repaired or changed clothes in the meantime. The next clean up removes the unused files.
+            return;
+        }
+        foreach (var r in results)
+        {
+            var old = r.Slot.File;
+            (r.Slot.Garment, r.Slot.Rips, r.Slot.File, r.Slot.Destroyed, r.Slot.Remaining, r.Slot.BuildMs, r.Slot.Problem)
+                = (r.Garment, r.Rips, r.File, r.Destroyed, r.Remaining, r.Ms, r.Problem);
+            if (r.Problem != null)
+                LastError = $"{Game.SlotNames[r.Index]}: {r.Problem}";
+            if (r.File != old)
+                r.Slot.WaitFrames = 0;
+        }
+        Publish();
+    }
+
+    private void WatchReload(nint player)
+    {
+        // Penumbra needs a few frames to update before the game can pick up a new model.
+        const int settle = 6, retry = 45, giveUp = 240;
+        if (_reloadAll >= 0 && ++_reloadAll == settle)
+        {
+            _reloadAll = -1;
+            for (var i = 0; i < 5; ++i)
+                if (Slots[i].WaitFrames is < 0 or > settle)
+                    Game.ReloadSlot(player, i);
+        }
+        for (var i = 0; i < 5; ++i)
+        {
+            var s = Slots[i];
+            if (s.WaitFrames < 0)
+                continue;
+            var loaded = Game.LoadedModel(player, i).Replace('\\', '/');
+            var good = s.File != null ? loaded.Contains(Path.GetFileName(s.File), StringComparison.OrdinalIgnoreCase)
+                : !Store.Owns(loaded);
+            if (good && s.WaitFrames > 0)
+            {
+                // Sync plugins look about a second after the change, which is too early for a model that loaded this late.
+                if (s.WaitFrames > 40)
+                    _game.Announce();
+                s.Reload = $"shown after {s.WaitFrames} frames{(s.Reload.Length > 0 ? $" ({s.Reload})" : "")}";
+                s.WaitFrames = -1;
+                CleanUp();
+                continue;
+            }
+            if (s.WaitFrames == 0)
+                s.Reload = "";
+            ++s.WaitFrames;
+            if (s.WaitFrames is settle or retry)
+            {
+                s.Reload = s.WaitFrames == settle ? "slot reload" : "second slot reload";
+                Game.ReloadSlot(player, i);
+            }
+            else if (s.WaitFrames >= giveUp)
+            {
+                if (_config.AllowRedraw && !_condition[ConditionFlag.InCombat])
+                {
+                    _game.Redraw();
+                    s.Reload = "needed a full redraw";
+                    s.WaitFrames = -1;
+                }
+                else
+                {
+                    s.Reload = "not shown yet, waiting for the fight to end";
+                    s.WaitFrames = giveUp;
+                }
+            }
+        }
+    }
+
+    private void CleanUp()
+    {
+        var used = Slots.Concat(_wardrobe.Values).Select(s => s.File).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Store.CleanUp(used);
+    }
+
+    private bool Reset(int i)
+    {
+        var had = Slots[i].File != null;
+        Slots[i] = new Slot { Equipped = Slots[i].Equipped, WaitFrames = had ? 0 : -1 };
+        return had;
+    }
+
+    public void RepairSlot(int i)
+    {
+        ++_generation;
+        _wardrobe.Remove((i, Slots[i].Equipped, _race));
+        if (Reset(i))
+            Publish();
+    }
+
+    /// <summary> With durability, only repairing the item itself counts. </summary>
+    private void AutoRepair()
+    {
+        if (!FollowsItems)
+            Repair();
+    }
+
+    public void Repair()
+    {
+        ++_generation;
+        _pending.Clear();
+        _heal = 0;
+        Batch.Flush();
+        _wardrobe.Clear();
+        var torn = false;
+        for (var i = 0; i < 5; ++i)
+            torn |= Reset(i);
+        if (!torn)
+            return;
+        try { Publish(); }
+        catch (Exception e) { Fail("Repairing failed", e); }
+    }
+
+    public string Report()
+    {
+        var p = _objects.LocalPlayer?.Address ?? 0;
+        var lines = new List<string>
+        {
+            $"Clothing Damage {typeof(Destroyer).Assembly.GetName().Version}, Penumbra API {_game.PenumbraVersion()?.ToString() ?? "not found"}, Glamourer {(_game.GlamourerLoaded ? "loaded" : "not loaded")}, Moodles {(!_config.UseMoodles ? "off" : _moodles.Problem.Length > 0 ? _moodles.Problem : "on")}",
+            $"Job {CurrentJobName} ({CurrentRole}), {Profile.Mode}, race c{_race:D4}, pending {_pending.Count}, saved up {Batch.Waiting}, busy {_job != null}, sanctuary {_sanctuary}, last error: {(LastError.Length > 0 ? LastError : "none")}",
+        };
+        lines.Add($"Sharing {(!_config.Share ? "off" : Store.Problem.Length > 0 ? $"failed: {Store.Problem}" : "on")}, sync plugins: {(_game.SyncPlugins is { Length: > 0 } n ? n : "none found")}, torn files: {string.Join(", ", Slots.Where(s => s.File != null).Select(s => $"{Path.GetFileName(s.File)} {(File.Exists(s.File) ? $"{new FileInfo(s.File!).Length / 1024} KB" : "missing")}"))}");
+        for (var i = 0; i < 5; ++i)
+        {
+            var s = Slots[i];
+            lines.Add($"{Game.SlotNames[i]}: e{Game.Equipped(p, i) & 0xFFFF:D4}, durability {(_worn[i] is { } w ? $"{w.Durability:P1}" : "?")}, {s.Rips.Count} rips{(s.Garment != null ? $" ({s.Garment.Vertices} vertices, merged {s.Garment.Merged}x)" : "")}, {s.Remaining:P0} left{(s.Destroyed ? ", destroyed" : "")}, built in {s.BuildMs} ms, {(s.Reload.Length > 0 ? s.Reload : "no reload yet")}{(s.Garment != null ? $", squeeze {s.Garment.Squeeze * 1000:F1} mm" : "")}{(s.Problem != null ? $", problem: {s.Problem}" : "")}");
+            if (s.Source != null)
+                lines.Add($"    {s.Source.GamePath} | {Path.GetFileName(s.Source.ActualPath)} | bodies: {string.Join(", ", s.Source.Bodies.Select(Path.GetFileName))} | hidden: {(s.Source.Hidden.Count == 0 ? "none" : string.Join(", ", s.Source.Hidden.Select(h => $"{Path.GetFileName(h.Path)} [{string.Join(" ", h.Attributes)}]")))}");
+        }
+        return string.Join("\n", lines);
+    }
+
+    public void Dispose()
+    {
+        _framework.Update -= Tick;
+        _client.TerritoryChanged -= ZoneChanged;
+        _client.Logout -= LoggedOut;
+        _stop.Cancel();
+        _moodles.Hide();
+        Store.Dispose();
+        if (Slots.All(s => s.File == null))
+            return;
+        try
+        {
+            _game.Remove();
+            _game.Redraw();
+        }
+        catch (Exception e)
+        {
+            _log.Warning(e, "Could not restore the gear while unloading");
+        }
+    }
+}

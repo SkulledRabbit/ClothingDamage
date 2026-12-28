@@ -1,0 +1,136 @@
+namespace ClothingDamage.Core;
+
+public enum TriggerMode
+{
+    /// <summary> Every X% of maximum health lost in total. </summary>
+    TotalLost,
+
+    /// <summary> Each time health falls past another X% mark. </summary>
+    HealthLevel,
+
+    /// <summary> Each piece follows its own durability. </summary>
+    Durability,
+}
+
+public sealed class Profile
+{
+    public bool Enabled = true;
+    public TriggerMode Mode = TriggerMode.TotalLost;
+    public int StepPercent = 25;
+    public int RipsPerStep = 1;
+    /// <summary> Rips are saved up and shown together once there are this many. </summary>
+    public int ShowAfter = 1;
+    public int RipsToDestroy = 12;
+    public float SizeFactor = 1;
+    /// <summary> Health marks count again as soon as health is back above them, instead of only at full health. </summary>
+    public bool RearmAbove;
+    public int DeathRips;
+    public bool HealRepairs;
+    public int HealStepPercent = 50;
+    public int HealedPerStep = 1;
+
+    public Profile Clone() => (Profile)MemberwiseClone();
+
+    /// <summary> How many rips a piece should have at this durability, from 0 to 1. </summary>
+    public int RipsAt(float durability) => Math.Clamp((int)((1 - durability) * RipsToDestroy + 1e-3f), 0, RipsToDestroy);
+
+    public string Describe()
+    {
+        if (!Enabled)
+            return "Off.";
+        var n = RipsPerStep == 1 ? "1 rip" : $"{RipsPerStep} rips";
+        if (Mode is TriggerMode.Durability)
+            return $"Each piece follows its own durability: 1 rip for every {100f / RipsToDestroy:0.#}% lost, and repairing the item removes them.";
+        if (Mode is TriggerMode.TotalLost)
+            return $"{n} for every {StepPercent}% of your max health lost, added up over all hits.";
+        var marks = Enumerable.Range(1, 100 / StepPercent).Select(i => 100 - i * StepPercent).ToList();
+        var list = marks.Count <= 6 ? string.Join(", ", marks.Select(m => $"{m}%")) : $"{marks[0]}%, {marks[1]}%, {marks[2]}% ... {marks[^1]}%";
+        return $"{n} each time you drop to {list}. {(RearmAbove ? "A mark counts again once you heal above it." : "Each mark counts once, then again after you heal to full.")}";
+    }
+}
+
+/// <summary> Saves rips up so the gear changes in fewer, bigger steps. </summary>
+public sealed class RipBatch
+{
+    public int Waiting { get; private set; }
+
+    /// <summary> Add new rips and get how many should be shown now. </summary>
+    public int Add(int rips, int showAfter)
+    {
+        Waiting += rips;
+        return Waiting >= Math.Max(1, showAfter) ? Flush() : 0;
+    }
+
+    public int Flush()
+    {
+        var n = Waiting;
+        Waiting = 0;
+        return n;
+    }
+}
+
+public sealed class HealthTracker
+{
+    private uint _hp, _max;
+    private double _lost, _healed;
+    private int _mark;
+
+    /// <summary> Progress towards the next rip, from 0 to 1. </summary>
+    public float Progress { get; private set; }
+
+    /// <summary> Progress towards the next rip healing takes away, from 0 to 1. </summary>
+    public float HealProgress { get; private set; }
+
+    public void Reset() => (_hp, _max, _lost, _healed, _mark, Progress, HealProgress) = (0, 0, 0, 0, 0, 0, 0);
+
+    /// <summary> Feed the current health and get how many damage and healing steps were crossed. </summary>
+    public (int Hurt, int Healed) Update(uint hp, uint max, Profile p)
+    {
+        if (max == 0)
+            return (0, 0);
+        // Changed maximum health means a level sync, food or a new job, not damage.
+        var fresh = _max != max;
+        var before = _hp;
+        (_hp, _max) = (hp, max);
+        var step = Math.Clamp(p.StepPercent, 1, 100) / 100.0;
+        var level = (1 - hp / (double)max) / step;
+        var at = (int)(level + 1e-6);
+        if (fresh)
+        {
+            _mark = at;
+            return (0, 0);
+        }
+
+        var healed = 0;
+        // Being raised isn't healing.
+        if (p.HealRepairs && hp > before && before > 0)
+        {
+            var healStep = Math.Clamp(p.HealStepPercent, 1, 1000) / 100.0;
+            _healed += (hp - before) / (double)max;
+            healed = (int)(_healed / healStep + 1e-6);
+            _healed = Math.Max(0, _healed - healed * healStep);
+            HealProgress = (float)(_healed / healStep);
+        }
+
+        if (p.Mode is TriggerMode.Durability)
+            return (0, 0);
+        if (p.Mode is TriggerMode.HealthLevel)
+        {
+            if (hp >= max)
+                _mark = 0;
+            else if (p.RearmAbove)
+                _mark = Math.Min(_mark, at);
+            Progress = (float)Math.Clamp(level - _mark, 0, 1);
+            var n = Math.Max(0, at - _mark);
+            _mark += n;
+            return (n, healed);
+        }
+
+        if (hp < before)
+            _lost += (before - hp) / (double)max;
+        var steps = (int)(_lost / step + 1e-6);
+        _lost = Math.Max(0, _lost - steps * step);
+        Progress = (float)(_lost / step);
+        return (steps, healed);
+    }
+}

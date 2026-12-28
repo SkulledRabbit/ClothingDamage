@@ -1,0 +1,415 @@
+using System.Numerics;
+using System.Text.RegularExpressions;
+
+namespace ClothingDamage.Core;
+
+public sealed class TearSettings
+{
+    public float LiningWidth = 0.04f, Thickness = 0.001f, ScrapArea = 3e-4f, Release = 0.5f, FitReach = 0.05f;
+}
+
+/// <summary> A bare body model. With <paramref name="Hidden"/> set, only the parts with those attributes are used. </summary>
+public sealed record BodySource(byte[] Data, IReadOnlySet<string>? Hidden = null);
+
+/// <summary> One worn piece of gear with the installed body fitted beneath it. Rips always apply to the untouched original. </summary>
+public sealed partial class Garment
+{
+    [GeneratedRegex(@"mt_c\d{4}b\d{4}", RegexOptions.IgnoreCase)]
+    private static partial Regex Skin();
+
+    private readonly Mdl _gear;
+    private readonly List<Mesh> _cloth, _keptSkin;
+    private readonly Body? _body;
+    private readonly float _sign;
+    private readonly TearSettings _settings;
+    private readonly float _wholeArea;
+    private Bvh _left;
+    private ClothCutter[] _cut = [];
+    private readonly List<Rip> _applied = [];
+
+    public float Remaining { get; private set; } = 1;
+    public float Squeeze => _body?.LargestSqueeze ?? 0;
+    public bool HasCloth => _cloth.Count > 0;
+
+    public Garment(byte[] gear, IEnumerable<BodySource> bodies, bool isTop, TearSettings settings)
+    {
+        _settings = settings;
+        _gear = Mdl.Read(gear);
+        foreach (var m in _gear.Meshes)
+            m.PromotePositions();
+        _cloth = _gear.Meshes.Where(m => !Skin().IsMatch(m.Material)).ToList();
+        var ownSkin = _gear.Meshes.Except(_cloth).ToList();
+        _sign = Winding(_gear.Meshes);
+
+        List<Vector3> p = [];
+        List<int> t = [];
+        List<(Mesh Mesh, int Triangle)> owner = [];
+        foreach (var m in _cloth)
+        {
+            var before = t.Count;
+            _wholeArea += new ClothCutter(m, _sign).Collect(p, t);
+            for (var i = 0; i < (t.Count - before) / 3; ++i)
+                owner.Add((m, i));
+        }
+        _left = new Bvh(p, t);
+        var bare = ownSkin.Count > 0 ? Surface(ownSkin, _sign) : null;
+
+        // The first skin material is the body itself. Extras such as piercings would push past the game's material limit.
+        List<Mesh> skin = [];
+        var sign = _sign;
+        foreach (var (data, hidden) in bodies)
+        {
+            var b = Mdl.Read(data);
+            foreach (var m in b.Meshes)
+                m.PromotePositions();
+            sign = Winding(b.Meshes);
+            var main = b.Meshes.Where(m => Skin().IsMatch(m.Material)).GroupBy(m => m.Material).MaxBy(g => g.Sum(m => m.Count));
+            if (main == null)
+                continue;
+            if (hidden == null)
+                skin.AddRange(main);
+            else
+                skin.AddRange(main.Where(m => TakeHidden(m, hidden)));
+        }
+        _keptSkin = ownSkin;
+        if (skin.Count == 0 || !HasCloth)
+            return;
+
+        // Skin the body model doesn't have, such as the legs of a dress, stays as the gear made it.
+        var surface = Surface(skin, sign);
+        foreach (var m in ownSkin)
+            m.Filter(x => Enumerable.Range(0, 3).All(k => surface.Nearest(m.Position(m.Tris[3 * x + k]), 0.025f) == null));
+        _keptSkin = ownSkin.Where(m => m.TriCount > 0).ToList();
+        _body = new Body(skin, sign, _left, bare, isTop, settings.FitReach, (tri, at) => ClothWeights(owner[tri], at));
+    }
+
+    private static List<(string, float)> ClothWeights((Mesh Mesh, int Triangle) o, Vector3 at)
+    {
+        var (m, t) = o;
+        int a = m.Tris[3 * t], b = m.Tris[3 * t + 1], c = m.Tris[3 * t + 2];
+        Vector3 pa = m.Position(a), pb = m.Position(b), pc = m.Position(c);
+        var area = MathF.Max(Vector3.Cross(pb - pa, pc - pa).Length(), 1e-12f);
+        List<(string, float)> r = [];
+        foreach (var (v, share) in new[]
+                 {
+                     (a, Vector3.Cross(pb - at, pc - at).Length() / area), (b, Vector3.Cross(pc - at, pa - at).Length() / area),
+                     (c, Vector3.Cross(pa - at, pb - at).Length() / area),
+                 })
+            foreach (var (bone, w) in m.Weights(v))
+                if (bone < m.Bones.Count)
+                    r.Add((m.Bones[bone], w * share));
+        return r;
+    }
+
+    private static float Winding(IEnumerable<Mesh> meshes)
+    {
+        var s = 0f;
+        foreach (var m in meshes)
+            for (var t = 0; t < m.TriCount; ++t)
+            {
+                int a = m.Tris[3 * t], b = m.Tris[3 * t + 1], c = m.Tris[3 * t + 2];
+                s += Vector3.Dot(Vector3.Cross(m.Position(b) - m.Position(a), m.Position(c) - m.Position(a)), m.Normal(a));
+            }
+        return s < 0 ? -1 : 1;
+    }
+
+    private static Bvh Surface(IEnumerable<Mesh> meshes, float sign)
+    {
+        List<Vector3> p = [];
+        List<int> t = [];
+        foreach (var m in meshes)
+            new ClothCutter(m, sign).Collect(p, t);
+        return new Bvh(p, t);
+    }
+
+    /// <summary> A random rip sized so that about <paramref name="total"/> of them use up the piece. </summary>
+    public Rip? NextRip(Random rng, int done, int total, float destroyedAt, float sizeFactor, RipStyle style = RipStyle.Hole)
+    {
+        // Late or overlapping rips remove less than planned, so each one also makes up for what is missing.
+        var goal = 1 - (1 - destroyedAt) * Math.Min(1, (done + 1) / (float)Math.Max(1, total));
+        var area = MathF.Max(Remaining - goal, 0.25f * (1 - destroyedAt) / Math.Max(1, total)) * _wholeArea;
+        var radius = Math.Clamp(MathF.Sqrt(area / MathF.PI) * sizeFactor, 0.012f, 0.2f);
+        return style is RipStyle.Claw && Claw(rng, radius) is { } claw ? claw : RandomRip(rng, radius * 0.85f, radius * 1.15f, style is not RipStyle.Hole);
+    }
+
+    /// <summary> Random spots on cloth that is still there, starting with ones visible from outside. </summary>
+    private IEnumerable<(Vector3 At, Vector3 Normal)> Spots(Random rng, int tries)
+    {
+        var n = _left.Triangles.Length / 3;
+        var sum = new float[n];
+        var total = 0f;
+        for (var i = 0; i < n; ++i)
+            sum[i] = total += Vector3.Cross(P(i, 1) - P(i, 0), P(i, 2) - P(i, 0)).Length() / 2;
+        for (var k = 0; k < tries && total > 0; ++k)
+        {
+            var i = Math.Clamp(Array.BinarySearch(sum, rng.NextSingle() * total) is var x && x < 0 ? ~x : x, 0, n - 1);
+            float u = rng.NextSingle(), v = rng.NextSingle();
+            if (u + v > 1)
+                (u, v) = (1 - u, 1 - v);
+            var at = P(i, 0) + (P(i, 1) - P(i, 0)) * u + (P(i, 2) - P(i, 0)) * v;
+            var normal = Vector3.Cross(P(i, 1) - P(i, 0), P(i, 2) - P(i, 0));
+            if (normal.LengthSquared() < 1e-20f)
+                continue;
+            normal = Vector3.Normalize(normal);
+            if (k < tries * 3 / 4 && _left.Cast(at + normal * 5e-4f, normal, 0.5f) != null)
+                continue;
+            yield return (at, normal);
+        }
+
+        Vector3 P(int t, int c) => _left.Points[_left.Triangles[3 * t + c]];
+    }
+
+    /// <summary> The outermost cloth near a point, seen from outside. </summary>
+    private (Vector3 At, Vector3 Normal)? Outside(Vector3 near, Vector3 normal)
+    {
+        var o = near + normal * 0.025f;
+        var left = 0.05f;
+        for (var i = 0; i < 6 && left > 0; ++i)
+        {
+            if (_left.Cast(o, -normal, left) is not { } h)
+                return null;
+            if (Vector3.Dot(h.Normal, normal) > 0.3f)
+                return (h.Point, h.Normal);
+            o = h.Point - normal * 1e-4f;
+            left -= h.Distance + 1e-4f;
+        }
+        return null;
+    }
+
+    /// <summary> Three to five long, pointed cuts side by side that follow the surface. Null if there is no room. </summary>
+    private Rip? Claw(Random rng, float size)
+    {
+        float Between(float a, float b) => a + (b - a) * rng.NextSingle();
+        foreach (var fit in new[] { 1f, 0.75f, 0.55f, 0.4f })
+        {
+            var length = Math.Clamp(size * 3.5f, 0.1f, 0.28f) * fit;
+            var width = Math.Clamp(size * 0.11f, 0.004f, 0.009f) * MathF.Sqrt(fit);
+            var spacing = Math.Clamp(length * 0.17f, 0.012f, 0.04f);
+            foreach (var (at, normal) in Spots(rng, 24))
+            {
+                // Swipes run diagonally downwards, to either side.
+                var side = Vector3.Cross(normal, Vector3.UnitY);
+                side = side.LengthSquared() > 0.01f ? Vector3.Normalize(side) : Vector3.Normalize(Vector3.Cross(normal, Vector3.UnitZ));
+                var down = Vector3.Cross(side, normal);
+                var angle = Between(0.35f, 1.1f) * (rng.Next(2) == 0 ? 1 : -1);
+                var way = down * MathF.Cos(angle) + side * MathF.Sin(angle);
+                var across = Vector3.Cross(normal, way);
+                var bend = Between(-1.2f, 1.2f);
+                var count = rng.Next(3, 6);
+                List<List<(Vector3, Vector3, float)>> cuts = [];
+                for (var c = 0; c < count; ++c)
+                {
+                    var off = c - (count - 1) / 2f;
+                    // Outer claws reach less far, and none line up exactly.
+                    var own = length * (1 - 0.35f * MathF.Abs(off) / Math.Max(1, (count - 1) / 2f)) * Between(0.85f, 1.1f);
+                    if (Outside(at + across * off * spacing * Between(0.9f, 1.1f) + way * Between(-0.12f, 0.12f) * length, normal) is not { } start)
+                        continue;
+                    var half = Walk(start, -way, own / 2, bend);
+                    half.Reverse();
+                    var line = half.Concat(Walk(start, way, own / 2, -bend).Skip(1)).ToList();
+                    if (line.Count < 4 || (line.Count - 1) * 0.01f < own * 0.7f)
+                        continue;
+                    var thick = width * Between(0.8f, 1.2f);
+                    // Pointed at both ends and widest a little before the middle.
+                    cuts.Add(line.Select((p, i) => (p.At, p.Normal, thick * MathF.Max(0.12f, MathF.Pow(MathF.Sin(MathF.PI * MathF.Pow(i / (line.Count - 1f), 0.8f)), 0.7f)))).ToList());
+                }
+                if (cuts.Count >= 3)
+                    return new Rip { Seed = rng.Next(1, 100000), Rough = 0.45f, Detail = 0.009f, Path = cuts[0], More = cuts.Skip(1).ToList() };
+            }
+        }
+        return null;
+    }
+
+    private List<(Vector3 At, Vector3 Normal)> Walk((Vector3 At, Vector3 Normal) from, Vector3 way, float length, float bend)
+    {
+        const float step = 0.01f;
+        List<(Vector3 At, Vector3 Normal)> r = [from];
+        for (var gone = step; gone <= length + 1e-4f; gone += step)
+        {
+            var (at, n) = r[^1];
+            way -= n * Vector3.Dot(way, n);
+            if (way.LengthSquared() < 1e-6f)
+                break;
+            way = Vector3.Normalize(Vector3.Normalize(way) + Vector3.Cross(n, way) * bend * step);
+            if (Outside(at + way * step, n) is not { } next)
+                break;
+            r.Add(next);
+        }
+        return r;
+    }
+
+    /// <summary> Pick a random spot on cloth that is still there and visible from outside. </summary>
+    public Rip? RandomRip(Random rng, float minRadius, float maxRadius, bool slash = false)
+    {
+        foreach (var (at, normal) in Spots(rng, 200))
+        {
+            var r = float.Lerp(minRadius, maxRadius, rng.NextSingle());
+            var rip = new Rip { Seed = rng.Next(1, 100000), Rough = 0.35f + 0.35f * rng.NextSingle(), Depth = MathF.Max(0.04f, r * 0.6f), Detail = Math.Clamp(r * 0.45f, 0.007f, 0.02f) };
+            List<(Vector3 P, Vector3 N)> path = [(at, normal)];
+            if (slash)
+            {
+                var way = Vector3.Cross(normal, new Vector3(rng.NextSingle() - 0.5f, rng.NextSingle() - 0.5f, rng.NextSingle() - 0.5f));
+                if (way.LengthSquared() > 1e-8f)
+                    for (var k = 1; k < 5; ++k)
+                    {
+                        if (_left.Nearest(at + Vector3.Normalize(way) * r * 0.7f * k, 0.03f) is not { } h)
+                            break;
+                        path.Add((h.Point, h.Normal));
+                    }
+            }
+            for (var k = 0; k < path.Count; ++k)
+                rip.Path.Add((path[k].P, path[k].N, path.Count == 1 ? r : r * (0.25f + 0.75f * MathF.Sin(MathF.PI * k / (path.Count - 1)))));
+            return rip;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Long boots and gloves make the game hide the limb parts they cover. Those parts belong to another slot's model,
+    /// so holes would show nothing. They are carried along here instead, without the attribute that hides them.
+    /// </summary>
+    private bool TakeHidden(Mesh m, IReadOnlySet<string> hidden)
+    {
+        var use = new bool[m.Subs.Count];
+        for (var s = 0; s < use.Length; ++s)
+        {
+            if (!m.Subs[s].Attributes.Any(hidden.Contains))
+                continue;
+            // Something else can hide parts too, such as a coat hiding the waist, so it has to be near this piece.
+            var verts = Enumerable.Range(0, m.TriCount).Where(x => m.TriSub[x] == s).SelectMany(x => new[] { m.Tris[3 * x], m.Tris[3 * x + 1], m.Tris[3 * x + 2] }).Distinct().ToList();
+            use[s] = verts.Count > 0 && verts.Count(v => _left.Nearest(m.Position(v), 0.06f) != null) >= 0.3f * verts.Count;
+            if (use[s])
+                m.Subs[s].Attributes.Clear();
+        }
+        m.Filter(x => use[m.TriSub[x]]);
+        return m.TriCount > 0;
+    }
+
+    /// <summary> How often nearby rips had to be merged to stay within the game's limits. </summary>
+    public int Merged { get; private set; }
+
+    public int Vertices => _cut.Length == 0 ? 0 : _cut.Max(c => c.Vertices);
+
+    // Torn edges get an inside, which can nearly double the count, so this stays well below the limit of 65535.
+    private int Budget(int mesh)
+        => Math.Min(65300, Math.Max(_cloth[mesh].Count + 1500, Math.Clamp(_cloth[mesh].Count + 14000, 26000, 58000)));
+
+    private void Restart()
+        => _cut = _cloth.Select(m =>
+        {
+            var copy = m.Clone();
+            copy.Limit = 400000;
+            return new ClothCutter(copy, _sign);
+        }).ToArray();
+
+    /// <summary> Cut one rip. False if a mesh got too detailed. </summary>
+    private bool Cut(Rip rip)
+    {
+        var field = new RipField(rip, 1);
+        var fine = true;
+        Parallel.For(0, _cut.Length, i =>
+        {
+            try
+            {
+                _cut[i].Cut(field);
+                _cut[i].DropScraps(_settings.ScrapArea);
+                if (_cut[i].Wasteful || _cut[i].Vertices > Budget(i))
+                    _cut[i].Compact();
+                if (_cut[i].Vertices > Budget(i))
+                    fine = false;
+            }
+            catch (TooManyVertices)
+            {
+                fine = false;
+            }
+        });
+        return fine;
+    }
+
+    /// <summary>
+    /// Bring the cloth to exactly these rips. Only new ones are cut; taking rips back starts over.
+    /// The list itself is never changed, so rips merged here still count and heal one by one.
+    /// </summary>
+    public void SetRips(IReadOnlyList<Rip> rips)
+    {
+        if (_cut.Length == 0 || rips.Count < _applied.Count || _applied.Where((x, i) => !ReferenceEquals(x, rips[i])).Any())
+        {
+            Restart();
+            _applied.Clear();
+            Merged = 0;
+        }
+        foreach (var rip in rips.Skip(_applied.Count).ToList())
+        {
+            _applied.Add(rip);
+            var fine = Cut(rip);
+            while (!fine && Merged < 10)
+            {
+                ++Merged;
+                Restart();
+                fine = RipMerger.Merge(_applied, (int)(_applied.Count * MathF.Pow(0.65f, Merged)), Merged > 2).All(Cut);
+            }
+            if (!fine)
+                throw new TooManyVertices();
+        }
+        List<Vector3> p = [];
+        List<int> t = [];
+        var area = _cut.Sum(c => c.Collect(p, t));
+        _left = new Bvh(p, t);
+        Remaining = _wholeArea > 0 ? area / _wholeArea : 0;
+    }
+
+    /// <summary> The torn model as it is now, or null once no cloth is left. </summary>
+    public byte[]? Model()
+    {
+        if (_left.Count == 0)
+            return null;
+        var result = new Mesh[_cut.Length];
+        Parallel.For(0, _cut.Length, i =>
+        {
+            // Insides of torn edges get narrower if there is no room for them, down to none at all.
+            foreach (var width in new[] { 1f, 0.5f, 0.2f, 0f })
+            {
+                var c = _cut[i].Clone();
+                c.Compact();
+                try
+                {
+                    c.Finish(_settings.LiningWidth * width, _settings.Thickness);
+                    result[i] = c.Mesh;
+                    break;
+                }
+                catch (TooManyVertices) when (width > 0) { }
+            }
+        });
+        var skin = _body?.Build(_left, _settings.Release) ?? [];
+        return new Mdl
+        {
+            Radius = _gear.Radius, ModelClip = _gear.ModelClip, ShadowClip = _gear.ShadowClip, Flags1 = _gear.Flags1, Flags2 = _gear.Flags2,
+            Flags3 = _gear.Flags3, BgMat = _gear.BgMat, BgCrest = _gear.BgCrest, Culling = _gear.Culling, Unknown8 = _gear.Unknown8,
+            Unknown9 = _gear.Unknown9, IndexStreaming = _gear.IndexStreaming, EdgeGeometry = _gear.EdgeGeometry, ModelRange = _gear.ModelRange,
+            TextureRange = _gear.TextureRange, ElementIds = _gear.ElementIds, Bones = _gear.Bones,
+            Meshes = [..skin, .._keptSkin, ..result.Where(m => m.TriCount > 0)],
+        }.Write();
+    }
+
+    /// <summary> A valid model that shows nothing, for pieces with no bare body beneath them. </summary>
+    public byte[] Nothing()
+    {
+        var m = _cloth.First(c => c.TriCount > 0).Clone();
+        m.Shapes.Clear();
+        m.Filter(t => t == 0);
+        foreach (var v in m.Tris.ToArray())
+            m.SetPosition(v, m.Position(m.Tris[0]));
+        return new Mdl
+        {
+            Radius = _gear.Radius, ModelClip = _gear.ModelClip, ShadowClip = _gear.ShadowClip, Flags1 = _gear.Flags1, Flags2 = _gear.Flags2,
+            Flags3 = _gear.Flags3, Culling = _gear.Culling, Unknown8 = _gear.Unknown8, Unknown9 = _gear.Unknown9, IndexStreaming = _gear.IndexStreaming,
+            ModelRange = _gear.ModelRange, TextureRange = _gear.TextureRange, ElementIds = _gear.ElementIds, Bones = _gear.Bones, Meshes = [m],
+        }.Write();
+    }
+
+    public byte[]? Build(IReadOnlyList<Rip> rips)
+    {
+        SetRips(rips);
+        return Model();
+    }
+}

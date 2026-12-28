@@ -1,0 +1,225 @@
+# Clothing Damage
+
+A [Dalamud](https://github.com/goatcorp/Dalamud) plugin for FINAL FANTASY XIV that tears your character's clothes as you take damage. The holes show whichever body mod you have installed, and the damage builds up until the piece is destroyed.
+
+Nothing has to be prepared per outfit. The torn models are made on your PC while you play, from the gear and body you are wearing.
+
+> [!IMPORTANT]
+> **All of the code in this repository, and this README, was written by Claude, Anthropic's AI model.** The repository's owner came up with the idea, decided how it should behave, and tested it in the game. If you review, reuse or build on this code, please do so with that in mind.
+
+- [Install](#install)
+- [Using it](#using-it)
+- [How it works](#how-it-works)
+- [Limits](#limits)
+- [Removing it](#removing-it)
+- [For developers](#for-developers)
+- [Credits and licence](#credits-and-licence)
+
+## Install
+
+You need [XIVLauncher](https://goatcorp.github.io/) with Dalamud, and [Penumbra](https://github.com/xivdev/Penumbra).
+
+1. In game, type `/xlsettings` and open the **Experimental** tab.
+2. Under **Custom Plugin Repositories**, paste this link, press **+**, and save:
+
+   ```
+   https://raw.githubusercontent.com/SkulledRabbit/ClothingDamage/main/repo.json
+   ```
+3. Type `/xlplugins`, search for **Clothing Damage**, and install it.
+
+Optional:
+
+| Plugin | What it adds |
+|---|---|
+| Glamourer | Used by the sync plugins below, and helps them notice changes |
+| Lightless Sync or Sundouleia | Players you are paired with see your torn gear |
+| Moodles | A status on your character that describes the damage |
+
+**Coming from Gear Ripper?** That was this plugin's earlier name. Remove it from your dev plugins first, or both will run at once. Your settings are carried over the first time this version starts.
+
+## Using it
+
+`/clothingdamage` opens the settings. To try it without a fight, use the buttons in the **Status** tab.
+
+| Command | What it does |
+|---|---|
+| `/clothingdamage` | Open or close the settings |
+| `/clothingdamage rip [slot] [count]` | Add rips of a random kind |
+| `/clothingdamage claw`, `slash` or `hole` `[slot] [count]` | Add one particular kind |
+| `/clothingdamage repair` | Repair everything |
+| `/clothingdamage report` | Write technical details to `/xllog` |
+
+Slots are `head`, `body`, `hands`, `legs` and `feet`. Up to 20 rips can be added at once.
+
+## How it works
+
+```mermaid
+flowchart TD
+    A[Health or durability drops] --> B[Turned into a number of rips]
+    B --> C[A piece of gear is picked for each rip]
+    C --> D[Cloth is cut, body is fitted underneath]
+    D --> E[Torn model is saved to a file]
+    E --> F[Penumbra is told to use that file]
+    F --> G[Only that gear slot is reloaded]
+    F --> H[Sync plugins share the file]
+```
+
+### 1. Deciding when to rip
+
+Every frame, the plugin reads your own current and maximum health. Each role has its own settings, and any single job can replace its role's settings. There are three modes:
+
+| Mode | When a rip happens |
+|---|---|
+| **Total health lost** (default) | Each time the damage you've taken adds up to a set share of your maximum health. Healing doesn't lower the count. |
+| **Health level reached** | Each time you fall past a mark. At 25%, the marks are 75%, 50%, 25% and 0%. A mark counts once, and again after you heal to full. An option makes it count again as soon as you heal above it. |
+| **Item durability** | Each piece follows the durability of its own item. At 8 rips to destroy, a piece at 75% durability has 2 rips. |
+
+The default step is 25% of maximum health, or 50% for tanks because they lose far more health in total. Crafters and gatherers start switched off.
+
+- A change in **maximum** health, such as food, level sync or a new job, is not treated as damage.
+- **Show after** saves rips up and shows them together. Any left over appear when the fight ends.
+- **Rips when I die** are added on top of the rips from the damage itself.
+- **Healing repairs gear** counts health you actually regain, so overhealing and being raised don't count.
+- Damage and durability cause no new rips in PvP areas.
+
+### 2. Choosing what gets torn
+
+Each rip goes to a random worn piece from the slots you've allowed. Head is off by default. Larger pieces are picked more often: body counts four times and legs three times as much as head, hands or feet. Destroyed pieces are skipped.
+
+The kind of rip is random too, weighted by the sliders in **Gear and repair**. The defaults are 40% holes, 35% slashes and 25% claw marks.
+
+Rips wait until a change of clothes has finished loading. For a moment during a change, the game still shows the old model for the new gear, and tearing that would put the wrong outfit on you.
+
+### 3. Finding the files
+
+The plugin asks Penumbra which model files belong to the gear and which to the bare body for your character. This is why it works with any body mod: it uses the same smallclothes model you'd see with the gear taken off. Original game files are read through Dalamud. No mod file is ever changed.
+
+Long gloves, boots and coats make the game hide body parts that belong to other slots, such as forearms or shins. Those parts are collected as well, so a hole in a long boot shows a leg instead of nothing.
+
+### 4. Placing a rip
+
+A random point is picked on cloth that is still there, favouring cloth visible from the outside. The size comes from **Rips to destroy a piece**. Each rip is made large enough to keep the piece on course to be destroyed after about that many, which also makes up for earlier rips that overlapped.
+
+- **Holes** are one round, ragged opening.
+- **Slashes** follow the surface through up to five points, narrow at the ends and wide in the middle.
+- **Claw marks** are three to five separate cuts side by side, up to about 30 cm long. They run diagonally downwards, bend slightly, and are pointed at both ends. On small pieces they shrink, and where there's no room they become a slash.
+
+Each rip is stored as a few points with a width, not as a changed model. That makes it possible to take any of them back later.
+
+### 5. Cutting the cloth
+
+1. For any point in space, the plugin can work out how far it is from the edge of the rip. Random noise is added to that distance, which is what makes the edges ragged.
+2. Triangles near the edge are split until they are small enough to follow the ragged line.
+3. The remaining edges are split exactly where the rip's edge crosses them, and every triangle inside is removed.
+4. Tiny scraps that are no longer attached to anything are removed.
+5. The cloth around the cut gets an inside surface and a thin rim, so it looks like fabric and not like paper seen from one side.
+
+New vertices take on blended positions, texture coordinates, colours and bone weights from their neighbours, so the torn cloth moves and looks like the original.
+
+### 6. Fitting the body underneath
+
+Clothes in this game are often smaller than the body beneath them, which would make skin poke through.
+
+- **Squeeze:** skin that would stick out is moved inwards until it sits 3 mm under the innermost layer of cloth, then smoothed. Skin the outfit already showed never moves, and neither do the open edges where two body parts meet, such as wrists and neck.
+- **Movement:** squeezed skin partly takes on the bone weights of the cloth above it, so both move together.
+- **Springing back:** where the cloth over squeezed skin is torn away, the skin returns to its natural shape. Cloth that is still there, such as a strap, keeps holding it. **Body springs back** sets how easily it lets go.
+- **Hidden skin** is removed. For each point, 17 lines are sent outwards. If cloth blocks all of them, nobody can see that skin.
+
+### 7. Staying within the game's limits
+
+A mesh can have at most 65,535 vertices, and every rip adds some. When a mesh gets too detailed, nearby rips are replaced by one larger rip that covers them, starting with those that waste the least cloth. Rips on the front and the back are never joined. Merged rips still count and heal one by one.
+
+### 8. Destroying a piece
+
+A piece is destroyed when less than a set share of its cloth is left (25% by default), or when it has had clearly more rips than it should need. In durability mode, it's destroyed when it reaches the set number of rips. The bare body model then takes its place.
+
+Each set of gear also has rules about what it hides, such as a helmet hiding your hair. Destroyed gear gets the rules of ordinary clothes that hide nothing. Torn helmets keep their own rules except for the ones that hide your head.
+
+### 9. Showing it in game
+
+The torn model is saved to a file, and Penumbra is told to use it through a **temporary mod**. That's a feature of Penumbra for other plugins. It isn't saved, doesn't change your mod settings, and is gone when the plugin or the game closes.
+
+Then only the torn gear slot is loaded again. The old model stays visible until the new one is ready, so your character doesn't blink. If the game doesn't show the new model after about 240 frames, a full redraw is used, but never in combat.
+
+Cutting and fitting run in the background to keep the game smooth.
+
+### 10. Repairing
+
+Gear can be repaired when you change zone (on by default), enter a sanctuary, repair the item, die, or some time after combat, and by hand at any time. Healing can take back one rip at a time.
+
+Rips are always applied to the untouched original, so a healed piece looks exactly as it did before. Taking torn gear off doesn't repair it. In durability mode, only repairing the item, or the button and command, fixes a piece. Because the item is still damaged, a piece repaired by hand tears again right away.
+
+### 11. Sharing with other players
+
+This plugin sends nothing over the internet itself. Lightless Sync and Sundouleia share files they find in Penumbra's mod folder, so the torn models are kept there, in a folder called `ClothingDamage Files`. Penumbra may list it as **Clothing Damage (torn gear)**. There is nothing in it to enable.
+
+- Players see it if you're paired with them in one of those plugins. They don't need this one.
+- Every update uploads the changed pieces again, so there are at least 3 seconds between updates. You can change that in **Other players**, or turn sharing off.
+- Files are deleted once they've been unused for a few minutes, or when the plugin next starts. File names tell game clients apart, so running two characters on one PC is fine.
+
+### 12. Moodles
+
+If you turn it on, one status shows how torn your gear is. You can write your own messages for different amounts of damage and use `{torn}`, `{rips}` and `{destroyed}` in them.
+
+### What it reads and writes
+
+| Reads | Writes |
+|---|---|
+| Your character's health, job, worn gear and item durability | Torn models in Penumbra's mod folder, or in its own settings folder with sharing off |
+| Whether you're in combat, PvP or a sanctuary | Its settings |
+| Gear and body model files | Temporary Penumbra changes, and one Moodles status if enabled |
+
+It makes no web requests, sends nothing to the game's servers and presses no buttons for you.
+
+## Limits
+
+- **Big game patches break it for a while.** It has to be checked and rebuilt when Dalamud moves to a new API level.
+- **Penumbra needs a collection** for your character. The empty collection can't be used.
+- **Changing mods while torn:** if you change the mod of an outfit that is already torn, repair the piece to pick up the new version.
+- **Extras on the body**, such as piercings with their own material, aren't shown in the holes. Only the main skin is.
+- **Torn gear is heavier** than normal gear. Players whose sync plugin limits heavy characters may see you paused.
+- **In a shared fight**, others may only see the damage after it ends, because sync plugins can wait until combat is over.
+- **A few models can't be torn.** The Status tab says why.
+
+Third-party tools are against the game's terms of service. Use this at your own risk.
+
+If something looks wrong, press **Copy report** in the Status tab and include the text in an issue. It contains gear numbers, file names and plugin versions, but not your character's name.
+
+## Removing it
+
+1. Uninstall it in `/xlplugins`. Your gear goes back to normal.
+2. Delete **Clothing Damage (torn gear)** in Penumbra, or the folder `ClothingDamage Files` in your mod folder.
+
+## For developers
+
+Building needs the .NET 10 SDK and a Dalamud installation:
+
+```
+dotnet build ClothingDamage -c Release
+```
+
+On other systems, add `-p:DalamudLibPath=/path/to/dalamud/` with the slash at the end.
+
+| File | Contents |
+|---|---|
+| `Plugin.cs`, `SettingsWindow.cs`, `Config.cs` | Start-up, commands, settings |
+| `Destroyer.cs` | Turns damage into rips and keeps the character up to date |
+| `Game.cs`, `Moodles.cs` | Everything that talks to the game and to other plugins |
+| `Store.cs` | Where torn models are kept and when they are deleted |
+| `Core/Health.cs` | The three modes and saving up rips |
+| `Core/Tear.cs`, `Core/Merge.cs` | Rip shapes, cutting, merging |
+| `Core/Body.cs`, `Core/Garment.cs` | Fitting the body, putting a torn piece together |
+| `Core/Mdl.cs`, `Core/Geometry.cs` | Reading and writing models, geometry helpers |
+| `Core/Penumbra.cs` | The rules for what gear hides |
+
+**To release a new version**, raise `<Version>` in `ClothingDamage/ClothingDamage.csproj`, add a section with the same number to `CHANGELOG.md`, and push. The workflow in `.github/workflows/release.yml` builds it, creates the release, and updates `repo.json`. Players then get the update in the plugin installer.
+
+## Credits and licence
+
+- Code and documentation written by **Claude** (Anthropic).
+- [Dalamud](https://github.com/goatcorp/Dalamud), [FFXIVClientStructs](https://github.com/aers/FFXIVClientStructs) and [Lumina](https://github.com/NotAdam/Lumina), which it is built on.
+- [Penumbra](https://github.com/xivdev/Penumbra), which makes changing models possible. Its source was used to learn the format for gear rules and to check the models this plugin writes.
+
+Licensed under the [GNU AGPL v3](LICENSE). This project isn't affiliated with Square Enix, Anthropic, or the plugins named here.
+
+FINAL FANTASY is a registered trademark of Square Enix Holdings Co., Ltd.
