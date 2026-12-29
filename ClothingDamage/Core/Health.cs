@@ -17,6 +17,8 @@ public sealed class Profile
     public bool Enabled = true;
     public TriggerMode Mode = TriggerMode.TotalLost;
     public int StepPercent = 25;
+    /// <summary> How far each step can randomly be above or below that. </summary>
+    public int Jitter;
     public int RipsPerStep = 1;
     /// <summary> Rips are saved up and shown together once there are this many. </summary>
     public int ShowAfter = 1;
@@ -31,6 +33,16 @@ public sealed class Profile
 
     public Profile Clone() => (Profile)MemberwiseClone();
 
+    public bool Same(Profile o) => typeof(Profile).GetFields().All(f => f.IsStatic || Equals(f.GetValue(this), f.GetValue(o)));
+
+    public const int MostLost = 300;
+
+    /// <summary> The least and most health that can be needed for one step, in percent. Marks are fixed, so only lost health varies. </summary>
+    public (int Low, int High) Range
+        => Mode is TriggerMode.TotalLost
+            ? (Math.Max(1, Math.Clamp(StepPercent, 1, MostLost) - Math.Max(0, Jitter)), Math.Clamp(StepPercent, 1, MostLost) + Math.Max(0, Jitter))
+            : (Math.Clamp(StepPercent, 1, 100), Math.Clamp(StepPercent, 1, 100));
+
     /// <summary> How many rips a piece should have at this durability, from 0 to 1. </summary>
     public int RipsAt(float durability) => Math.Clamp((int)((1 - durability) * RipsToDestroy + 1e-3f), 0, RipsToDestroy);
 
@@ -42,8 +54,11 @@ public sealed class Profile
         if (Mode is TriggerMode.Durability)
             return $"Each piece follows its own durability: 1 rip for every {100f / RipsToDestroy:0.#}% lost, and repairing the item removes them.";
         if (Mode is TriggerMode.TotalLost)
-            return $"{n} for every {StepPercent}% of your max health lost, added up over all hits.";
-        var marks = Enumerable.Range(1, 100 / StepPercent).Select(i => 100 - i * StepPercent).ToList();
+            return Range is var (low, high) && low < high
+                ? $"{n} for every {low}% to {high}% of your max health lost, added up over all hits. The amount is random each time."
+                : $"{n} for every {low}% of your max health lost, added up over all hits.";
+        var step = Range.Low;
+        var marks = Enumerable.Range(1, 100 / step).Select(i => 100 - i * step).ToList();
         var list = marks.Count <= 6 ? string.Join(", ", marks.Select(m => $"{m}%")) : $"{marks[0]}%, {marks[1]}%, {marks[2]}% ... {marks[^1]}%";
         return $"{n} each time you drop to {list}. {(RearmAbove ? "A mark counts again once you heal above it." : "Each mark counts once, then again after you heal to full.")}";
     }
@@ -69,8 +84,11 @@ public sealed class RipBatch
     }
 }
 
-public sealed class HealthTracker
+public sealed class HealthTracker(Random? random = null)
 {
+    private readonly Random _rng = random ?? new Random();
+    private (int, int) _range;
+    private double _next;
     private uint _hp, _max;
     private double _lost, _healed;
     private int _mark;
@@ -81,7 +99,14 @@ public sealed class HealthTracker
     /// <summary> Progress towards the next rip healing takes away, from 0 to 1. </summary>
     public float HealProgress { get; private set; }
 
-    public void Reset() => (_hp, _max, _lost, _healed, _mark, Progress, HealProgress) = (0, 0, 0, 0, 0, 0, 0);
+    public void Reset() => (_hp, _max, _lost, _healed, _mark, _next, Progress, HealProgress) = (0, 0, 0, 0, 0, 0, 0, 0);
+
+    /// <summary> Decide how much health the next step takes. </summary>
+    private void Draw((int Low, int High) range)
+    {
+        _range = range;
+        _next = (range.Low + _rng.NextDouble() * (range.High - range.Low)) / 100;
+    }
 
     /// <summary> Feed the current health and get how many damage and healing steps were crossed. </summary>
     public (int Hurt, int Healed) Update(uint hp, uint max, Profile p)
@@ -92,7 +117,7 @@ public sealed class HealthTracker
         var fresh = _max != max;
         var before = _hp;
         (_hp, _max) = (hp, max);
-        var step = Math.Clamp(p.StepPercent, 1, 100) / 100.0;
+        var step = p.Range.Low / 100.0;
         var level = (1 - hp / (double)max) / step;
         var at = (int)(level + 1e-6);
         if (fresh)
@@ -128,9 +153,16 @@ public sealed class HealthTracker
 
         if (hp < before)
             _lost += (before - hp) / (double)max;
-        var steps = (int)(_lost / step + 1e-6);
-        _lost = Math.Max(0, _lost - steps * step);
-        Progress = (float)(_lost / step);
+        if (_next <= 0 || _range != p.Range)
+            Draw(p.Range);
+        var steps = 0;
+        while (_lost >= _next * (1 - 1e-6))
+        {
+            _lost = Math.Max(0, _lost - _next);
+            ++steps;
+            Draw(p.Range);
+        }
+        Progress = (float)Math.Min(1, _lost / _next);
         return (steps, healed);
     }
 }

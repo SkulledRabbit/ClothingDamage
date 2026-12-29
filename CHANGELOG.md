@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.5.1.0
+## 0.6.0.0
+- One default for all jobs instead of settings for each role. Add a job to give it its own. Role settings you had changed are carried over.
+- "Total health lost" can now go up to 300% of your maximum health for each rip.
+- New **Jitter** setting: makes the health needed for each rip random.
+- New **Remove loose cloth** option, on by default: cloth cut free on every side falls off. Sleeves and trouser legs that were cut through stay.
 - Skin, breasts above all, no longer pushes through cloth that isn't torn. It now moves with the clothes covering it, whatever the bust size, body scaling or movement.
 - Skin that springs back inside a hole no longer hangs in front of the cloth below it.
 

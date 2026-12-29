@@ -399,11 +399,12 @@ public sealed class Destroyer : IDisposable
         var generation = _generation;
         var destroyedAt = _config.DestroyedAtPercent / 100f;
         var release = _config.SpringBack;
+        var loose = _config.DropLoose;
         var seed = _rng.Next();
         var mix = new RipMix { Holes = _config.Mix.Holes, Slashes = _config.Mix.Slashes, Claws = _config.Mix.Claws };
         _job = Task.Run(() =>
         {
-            var results = plan.Values.Select(w => Tear(w, profile, mix, destroyedAt, release, new Random(seed + w.Index))).ToList();
+            var results = plan.Values.Select(w => Tear(w, profile, mix, destroyedAt, release, loose, new Random(seed + w.Index))).ToList();
             return (Action)(() => Finish(generation, results));
         }, _stop.Token);
     }
@@ -411,7 +412,7 @@ public sealed class Destroyer : IDisposable
     private sealed record Result(int Index, Slot Slot, Garment? Garment, List<Rip> Rips, string? File, bool Destroyed, float Remaining, long Ms, string? Problem);
 
     /// <summary> Runs in the background and only reads the slot. </summary>
-    private Result Tear(Work work, Profile profile, RipMix mix, float destroyedAt, float release, Random rng)
+    private Result Tear(Work work, Profile profile, RipMix mix, float destroyedAt, float release, bool loose, Random rng)
     {
         var watch = Stopwatch.StartNew();
         var (index, slot, file) = work;
@@ -428,6 +429,7 @@ public sealed class Destroyer : IDisposable
                     return new Result(index, slot, null, rips, null, false, 1, watch.ElapsedMilliseconds, "This piece has no clothing to tear.");
             }
 
+            garment.DropLoose = loose;
             // Durability has to match exactly. Otherwise a few extra rips are allowed, because the last bits can be stubborn.
             var most = work.Target != null ? profile.RipsToDestroy : profile.RipsToDestroy * 3 / 2 + 1;
             bool Gone() => rips.Count >= most || garment.Remaining <= destroyedAt;

@@ -26,6 +26,20 @@ public sealed partial class Garment
     private Bvh _left;
     private ClothCutter[] _cut = [];
     private readonly List<Rip> _applied = [];
+    private LooseCloth? _loose;
+    private bool _dropLoose = true;
+
+    /// <summary> Remove cloth that was cut free on every side. </summary>
+    public bool DropLoose
+    {
+        get => _dropLoose;
+        set
+        {
+            if (_dropLoose != value)
+                _cut = [];
+            _dropLoose = value;
+        }
+    }
 
     public float Remaining { get; private set; } = 1;
     public float Squeeze => _body?.LargestSqueeze ?? 0;
@@ -295,12 +309,15 @@ public sealed partial class Garment
         => Math.Min(65300, Math.Max(_cloth[mesh].Count + 1500, Math.Clamp(_cloth[mesh].Count + 14000, 26000, 58000)));
 
     private void Restart()
-        => _cut = _cloth.Select(m =>
+    {
+        _cut = _cloth.Select(m =>
         {
             var copy = m.Clone();
             copy.Limit = 400000;
             return new ClothCutter(copy, _sign);
         }).ToArray();
+        _loose = _dropLoose ? new LooseCloth(_cut) : null;
+    }
 
     /// <summary> Cut one rip. False if a mesh got too detailed. </summary>
     private bool Cut(Rip rip)
@@ -323,6 +340,8 @@ public sealed partial class Garment
                 fine = false;
             }
         });
+        if (fine && _dropLoose)
+            _loose?.Drop(_cut);
         return fine;
     }
 

@@ -70,16 +70,17 @@ flowchart TD
 
 ### 1. Deciding when to rip
 
-Every frame, the plugin reads your own current and maximum health. Each role has its own settings, and any single job can replace its role's settings. There are three modes:
+Every frame, the plugin reads your own current and maximum health. All jobs share one default, and any job can be given settings of its own. There are three modes:
 
 | Mode | When a rip happens |
 |---|---|
-| **Total health lost** (default) | Each time the damage you've taken adds up to a set share of your maximum health. Healing doesn't lower the count. |
+| **Total health lost** (default) | Each time the damage you've taken adds up to a set share of your maximum health. Healing doesn't lower the count. Up to 300%, which means losing three whole health bars for each step. |
 | **Health level reached** | Each time you fall past a mark. At 25%, the marks are 75%, 50%, 25% and 0%. A mark counts once, and again after you heal to full. An option makes it count again as soon as you heal above it. |
 | **Item durability** | Each piece follows the durability of its own item. At 8 rips to destroy, a piece at 75% durability has 2 rips. |
 
-The default step is 25% of maximum health, or 50% for tanks because they lose far more health in total. Crafters and gatherers start switched off.
+The default step is 25% of maximum health. Tanks lose far more health in total, so you may want to give them a larger one. Crafters and gatherers are left alone unless you turn that off or add one of them.
 
+- **Jitter** makes the amount random for **Total health lost**. With a step of 200% and a jitter of 50%, each step takes somewhere between 150% and 250%. A new amount is picked after every step. It never goes below 1%.
 - A change in **maximum** health, such as food, level sync or a new job, is not treated as damage.
 - **Show after** saves rips up and shows them together. Any left over appear when the fight ends.
 - **Rips when I die** are added on top of the rips from the damage itself.
@@ -116,7 +117,15 @@ Each rip is stored as a few points with a width, not as a changed model. That ma
 2. Triangles near the edge are split until they are small enough to follow the ragged line.
 3. The remaining edges are split exactly where the rip's edge crosses them, and every triangle inside is removed.
 4. Tiny scraps that are no longer attached to anything are removed.
-5. The cloth around the cut gets an inside surface and a thin rim, so it looks like fabric and not like paper seen from one side.
+5. Larger pieces that were cut free on every side fall off too, as explained below.
+6. The cloth around the cut gets an inside surface and a thin rim, so it looks like fabric and not like paper seen from one side.
+
+**Remove loose cloth** decides what falls off after each rip:
+
+- Everything that is still connected counts as one piece, even where two meshes of a model only touch at a seam.
+- Of each part that has been cut into several pieces, the largest always stays.
+- The others stay only if they go about three quarters of the way around something. That is how a sleeve or trouser leg that was cut through keeps its lower half, while a patch in the middle of four cuts is removed.
+- Small separate parts, such as buckles and buttons, go when nearly all of the cloth beneath them is gone.
 
 New vertices take on blended positions, texture coordinates, colours and bone weights from their neighbours, so the torn cloth moves and looks like the original.
 
@@ -212,6 +221,7 @@ On other systems, add `-p:DalamudLibPath=/path/to/dalamud/` with the slash at th
 | `Store.cs` | Where torn models are kept and when they are deleted |
 | `Core/Health.cs` | The three modes and saving up rips |
 | `Core/Tear.cs`, `Core/Merge.cs` | Rip shapes, cutting, merging |
+| `Core/Loose.cs` | Finding cloth that would fall off |
 | `Core/Body.cs`, `Core/Garment.cs` | Fitting the body, putting a torn piece together |
 | `Core/Mdl.cs`, `Core/Geometry.cs` | Reading and writing models, geometry helpers |
 | `Core/Penumbra.cs` | The rules for what gear hides |

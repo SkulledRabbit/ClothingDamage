@@ -18,7 +18,7 @@ public sealed class Message
 [Serializable]
 public sealed class Config : IPluginConfiguration
 {
-    public int Version { get; set; } = 2;
+    public int Version { get; set; } = 3;
     public bool Enabled = true;
     public bool OnlyInCombat;
     public bool RepairOnZoneChange = true;
@@ -32,8 +32,14 @@ public sealed class Config : IPluginConfiguration
     public bool FlatHair;
     public RipMix Mix = new();
     public bool[] Slots = [false, true, true, true, true];
-    public Dictionary<Role, Profile> Roles = [];
+    /// <summary> Remove cloth that was cut free on every side. </summary>
+    public bool DropLoose = true;
+    public Profile Default = new();
+    public bool SkipCrafters = true;
+    /// <summary> Jobs that don't use the default. </summary>
     public Dictionary<uint, Profile> Jobs = [];
+    /// <summary> Only in settings from before version 3, which had a profile for each role. </summary>
+    public Dictionary<Role, Profile>? Roles;
     public bool UseMoodles;
     public bool Share = true;
     public float ShareSeconds = 3;
@@ -60,13 +66,32 @@ public sealed class Config : IPluginConfiguration
     }
 
     public Profile For(uint job, Role role)
-        => Jobs.TryGetValue(job, out var p) ? p : Roles[role];
+        => Jobs.TryGetValue(job, out var p) ? p : SkipCrafters && role is Role.CraftingGathering ? Off : Default;
+
+    private static readonly Profile Off = new() { Enabled = false };
+
+    /// <summary>
+    /// Turn the old settings for each role into one default. Only roles the player changed matter: the first becomes the
+    /// default, and the jobs of any that differ from it get settings of their own.
+    /// </summary>
+    public void DropRoles(IReadOnlyCollection<(uint Id, Role Role)> jobs)
+    {
+        if (Roles is not { } roles)
+            return;
+        static Profile Factory(Role r) => new() { StepPercent = r is Role.Tank ? 50 : 25, Enabled = r is not Role.CraftingGathering };
+        var changed = new[] { Role.Melee, Role.PhysicalRanged, Role.Caster, Role.Healer, Role.Tank, Role.CraftingGathering }
+            .Where(r => roles.TryGetValue(r, out var p) && !p.Same(Factory(r))).ToList();
+        if (changed.FindIndex(r => r is not Role.CraftingGathering) is >= 0 and var first)
+            Default = roles[changed[first]].Clone();
+        foreach (var r in changed.Where(r => !roles[r].Same(Default) && (roles[r].Enabled || r is not Role.CraftingGathering)))
+            foreach (var (id, _) in jobs.Where(j => j.Role == r))
+                Jobs.TryAdd(id, roles[r].Clone());
+        SkipCrafters = !roles.TryGetValue(Role.CraftingGathering, out var c) || !c.Enabled;
+        Roles = null;
+    }
 
     public void Fill()
     {
-        // Tanks lose far more health in total, so they start with a wider step.
-        foreach (var r in Enum.GetValues<Role>())
-            Roles.TryAdd(r, new Profile { StepPercent = r is Role.Tank ? 50 : 25, Enabled = r is not Role.CraftingGathering });
         if (Slots.Length != 5)
             Slots = [false, true, true, true, true];
         if (Messages.Count == 0)
@@ -77,6 +102,6 @@ public sealed class Config : IPluginConfiguration
                 new Message { AtPercent = 65, Title = "Gear in Tatters", Text = "Barely holding together. Destroyed: {destroyed}." },
                 new Message { AtPercent = 100, Title = "Gear Destroyed", Text = "There is nothing left to repair." },
             ];
-        Version = 2;
+        Version = 3;
     }
 }

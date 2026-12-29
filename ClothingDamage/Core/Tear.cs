@@ -93,6 +93,9 @@ public sealed class ClothCutter
     private readonly HashSet<int> _dead = [];
     private readonly float _sign;
 
+    /// <summary> Which part of the uncut clothes each triangle came from. </summary>
+    public List<int> Island { get; }
+
     private static ulong Edge(int a, int b) => a < b ? (ulong)a << 32 | (uint)b : (ulong)b << 32 | (uint)a;
 
     /// <param name="sign"> +1 when triangle winding agrees with the vertex normals, otherwise -1. </param>
@@ -103,6 +106,7 @@ public sealed class ClothCutter
             _pos.Add(mesh.Position(v));
         for (var t = 0; t < mesh.TriCount; ++t)
             Link(t);
+        Island = [..new int[mesh.TriCount]];
     }
 
     private ClothCutter(ClothCutter o)
@@ -112,6 +116,7 @@ public sealed class ClothCutter
         _edges = o._edges.ToDictionary(e => e.Key, e => new List<int>(e.Value), EdgeHash.Instance);
         _torn = new HashSet<ulong>(o._torn, EdgeHash.Instance);
         _dead = [..o._dead];
+        Island = [..o.Island];
     }
 
     public Mesh Mesh => _m;
@@ -125,6 +130,9 @@ public sealed class ClothCutter
     {
         if (_dead.Count == 0)
             return;
+        var kept = Island.Where((_, t) => !_dead.Contains(t)).ToList();
+        Island.Clear();
+        Island.AddRange(kept);
         _m.Filter(t => !_dead.Contains(t));
         _dead.Clear();
         var map = _m.Compact();
@@ -186,6 +194,7 @@ public sealed class ClothCutter
             _m.Tris.AddRange([n, y, o]);
             _m.CornerSource.AddRange([-1, sy, so]);
             _m.TriSub.Add(_m.TriSub[id]);
+            Island.Add(Island[id]);
             Link(id);
             Link(_m.TriCount - 1);
         }
@@ -316,7 +325,11 @@ public sealed class ClothCutter
         _torn.RemoveWhere(e => !_edges.ContainsKey(e));
     }
 
-    private IEnumerable<int> Alive => Enumerable.Range(0, _m.TriCount).Where(t => !_dead.Contains(t));
+    public Vector3 Point(int v) => _pos[v];
+    public Vector3 Corner(int t, int i) => _pos[_m.Tris[3 * t + i]];
+    public void Drop(List<int> tris) => Kill(tris, false);
+
+    public IEnumerable<int> Alive => Enumerable.Range(0, _m.TriCount).Where(t => !_dead.Contains(t));
 
     private float Area(int t)
         => Vector3.Cross(_pos[_m.Tris[3 * t + 1]] - _pos[_m.Tris[3 * t]], _pos[_m.Tris[3 * t + 2]] - _pos[_m.Tris[3 * t]]).Length() / 2;

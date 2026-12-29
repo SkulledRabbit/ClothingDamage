@@ -30,6 +30,9 @@ public sealed class Plugin : IDalamudPlugin
     {
         var config = Interface.GetPluginConfig() as Config ?? Config.FromOldName(Interface.ConfigFile) ?? new Config();
         config.Fill();
+        // Only full jobs, not the classes they grow out of, but crafters and gatherers have no job stone.
+        config.DropRoles(Data.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>().Where(j => j.RowId > 0 && j.Abbreviation.ToString().Length > 0)
+            .Select(j => (j.RowId, Destroyer.RoleOf(j), j.JobIndex)).Where(j => j.JobIndex > 0 || j.Item2 is Role.CraftingGathering).Select(j => (j.RowId, j.Item2)).ToList());
         var game = new Game(Interface, Objects, Data, Log);
         _destroyer = new Destroyer(config, game, new Moodles(Interface, Objects, Log), Framework, Objects, Client, Condition, Log, Interface.GetPluginConfigDirectory());
         _settings = new SettingsWindow(config, _destroyer, game, Data, Textures, () => Interface.SavePluginConfig(config));

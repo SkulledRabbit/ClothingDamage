@@ -9,7 +9,6 @@ namespace ClothingDamage;
 
 public sealed class SettingsWindow : Window
 {
-    private static readonly string[] RoleNames = ["Tanks", "Healers", "Melee DPS", "Physical ranged DPS", "Casters", "Crafters and gatherers"];
     private static readonly Vector4 Warn = new(1, 0.6f, 0.3f, 1);
 
     private readonly Config _config;
@@ -72,9 +71,9 @@ public sealed class SettingsWindow : Window
             ShowStatus();
             ImGui.EndTabItem();
         }
-        if (ImGui.BeginTabItem("Roles and jobs"))
+        if (ImGui.BeginTabItem("Damage"))
         {
-            Roles();
+            Damage();
             ImGui.EndTabItem();
         }
         if (ImGui.BeginTabItem("Gear and repair"))
@@ -195,9 +194,22 @@ public sealed class SettingsWindow : Window
             Wrapped(p.Describe());
             return;
         }
-        Slider("Every", ref p.StepPercent, 1, 100, "%d%% of max health", p.Mode is TriggerMode.HealthLevel
-            ? "The gap between marks. With 25%, the marks are 75%, 50%, 25% and 0%" : "How much health you lose for each step");
-        if (p.Mode is TriggerMode.HealthLevel)
+        var levels = p.Mode is TriggerMode.HealthLevel;
+        // Marks can't go past 100%, but the setting for lost health is kept if the mode is only being tried out.
+        var every = p.Range is var (low, high) && levels ? low : p.StepPercent;
+        ImGui.SetNextItemWidth(220);
+        if (ImGui.SliderInt("Every", ref every, 1, levels ? 100 : Profile.MostLost, "%d%% of max health", ImGuiSliderFlags.AlwaysClamp))
+        {
+            p.StepPercent = every;
+            _save();
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(levels ? "The gap between marks. With 25%, the marks are 75%, 50%, 25% and 0%"
+                : "How much health you lose for each step.\nAbove 100% means losing more than your whole health bar, with healing in between");
+        if (!levels)
+            Slider("Jitter", ref p.Jitter, 0, Profile.MostLost, p.Jitter == 0 ? "none" : $"{low}%% to {high}%%",
+                "Makes the amount random for every step.\nWith 200% and a jitter of 50%, each one takes between 150% and 250%");
+        if (levels)
             Check("Marks count again as soon as I heal above them", ref p.RearmAbove, "When off, marks only count again after you heal to full");
         Slider("Rips each time", ref p.RipsPerStep, 1, 20, "%d");
         Slider("Show after", ref p.ShowAfter, 1, 30, p.ShowAfter == 1 ? "every rip" : "%d saved-up rips",
@@ -286,29 +298,29 @@ public sealed class SettingsWindow : Window
         ImGui.EndCombo();
     }
 
-    private void Roles()
+    private void Damage()
     {
-        ImGui.BeginChild("roles");
-        for (var i = 0; i < RoleNames.Length; ++i)
-        {
-            if (!ImGui.CollapsingHeader(RoleNames[i]))
-                continue;
-            ImGui.PushID(i);
-            ImGui.Indent();
-            Edit(_config.Roles[(Role)i]);
-            ImGui.Unindent();
-            ImGui.PopID();
-        }
-        ImGui.Spacing();
-        ImGui.TextUnformatted("Settings for one job replace its role's settings.");
+        ImGui.BeginChild("damage");
+        ImGui.TextUnformatted("Default for all jobs");
+        ImGui.PushID("default");
+        ImGui.Indent();
+        Edit(_config.Default);
+        ImGui.Unindent();
+        ImGui.PopID();
+        Check("Leave crafters and gatherers alone", ref _config.SkipCrafters, "Unless you add settings for one of them below");
+        ImGui.Separator();
+        ImGui.TextUnformatted("Jobs with their own settings");
+        if (_config.Jobs.Count == 0)
+            ImGui.TextDisabled("None. Every job uses the default.");
         foreach (var (id, p) in _config.Jobs.ToArray())
         {
             ImGui.PushID((int)id + 100);
-            if (ImGui.CollapsingHeader(_jobs.FirstOrDefault(j => j.Id == id).Name ?? $"Job {id}"))
+            var name = _jobs.FirstOrDefault(j => j.Id == id).Name ?? $"Job {id}";
+            if (ImGui.CollapsingHeader($"{name}{(id == _destroyer.CurrentJob ? " (current job)" : "")}###header"))
             {
                 ImGui.Indent();
                 Edit(p);
-                if (ImGui.Button("Use role settings again"))
+                if (ImGui.Button("Use the default again"))
                 {
                     _config.Jobs.Remove(id);
                     _save();
@@ -328,11 +340,17 @@ public sealed class SettingsWindow : Window
             ImGui.EndCombo();
         }
         ImGui.SameLine();
-        if (ImGui.Button("Add settings for this job") && _addJob != 0 && !_config.Jobs.ContainsKey(_addJob))
+        var there = _config.Jobs.ContainsKey(_addJob);
+        ImGui.BeginDisabled(there || _addJob == 0);
+        if (ImGui.Button(there ? "Already added" : "Add settings for this job"))
         {
-            _config.Jobs[_addJob] = _config.Roles[_jobs.First(j => j.Id == _addJob).Role].Clone();
+            // Starts as a copy of the default. Someone adding a job wants it on, crafters included.
+            var own = _config.Default.Clone();
+            own.Enabled = true;
+            _config.Jobs[_addJob] = own;
             _save();
         }
+        ImGui.EndDisabled();
         ImGui.EndChild();
     }
 
@@ -354,6 +372,7 @@ public sealed class SettingsWindow : Window
         Slider("Claw marks", ref mix.Claws, 0, 100, $"{mix.Claws * 100 / all}%%", "Three to five long scratches side by side.\nThey shrink on small pieces, and turn into a slash where there's no room");
         ImGui.Separator();
         Slider("Destroyed when", ref _config.DestroyedAtPercent, 5, 60, "%d%% is left", "The rest of the piece disappears at this point");
+        Check("Remove loose cloth", ref _config.DropLoose, "Cloth that was cut free on every side falls off, along with buckles and buttons on it.\nSleeves and trouser legs that were cut through stay, because they still go around you.\nApplies from the next rip");
         Slider("Body springs back", ref _config.SpringBack, 0, 1, "How easily skin returns to its natural shape under large rips. Applies after a repair");
         Check("Flatten hair under torn helmets", ref _config.FlatHair, "Uses the version of your hair made for hats, so less of it pokes through.\nLeave this off if part of your head is missing. Applies from the next rip");
         Check("Only rip in combat", ref _config.OnlyInCombat, "Turn off to include falls and other damage");
