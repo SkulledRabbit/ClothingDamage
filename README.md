@@ -177,9 +177,11 @@ Cutting and fitting run in the background to keep the game smooth.
 
 ### 10. Repairing
 
-Gear can be repaired when you change zone (on by default), enter a sanctuary, repair the item, die, or some time after combat, and by hand at any time. Healing can take back one rip at a time.
+Gear can be repaired when you change zone (on by default), enter a town, enter an outpost, repair the item, die, or some time after combat, and by hand at any time. Healing can take back one rip at a time.
 
 Rips are always applied to the untouched original, so a healed piece looks exactly as it did before. Taking torn gear off doesn't repair it. In durability mode, only repairing the item, or the button and command, fixes a piece. Because the item is still damaged, a piece repaired by hand tears again right away.
+
+Towns and outposts are both places where you get rested experience, which the game calls sanctuaries. It also marks what every zone is for: a sanctuary in the open world is an outpost, and any other, such as a city, an inn or a housing area, is a town. Revenant's Toll is therefore an outpost, because it's part of Mor Dhona.
 
 ### 11. Sharing with other players
 

@@ -195,12 +195,13 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
         return item == null || item->ItemId == 0 ? null : (item->ItemId, Math.Min(1, item->Condition / 30000f));
     }
 
-    public static unsafe bool InSanctuary
+    public static unsafe Sanctuary InSanctuary
     {
         get
         {
             var t = TerritoryInfo.Instance();
-            return t != null && t->InSanctuary;
+            var main = GameMain.Instance();
+            return t == null || main == null ? Sanctuary.None : SanctuaryWatch.Kind(t->InSanctuary, (byte)main->CurrentTerritoryIntendedUseId);
         }
     }
 

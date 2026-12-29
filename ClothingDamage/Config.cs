@@ -19,11 +19,13 @@ public sealed class Message
 [Serializable]
 public sealed class Config : IPluginConfiguration
 {
-    public int Version { get; set; } = 3;
+    public int Version { get; set; } = 4;
     public bool Enabled = true;
     public bool OnlyInCombat;
     public bool RepairOnZoneChange = true;
+    /// <summary> In towns only since version 4. Before that it included outposts. </summary>
     public bool RepairInSanctuary;
+    public bool RepairInOutposts;
     public bool RepairWithItem;
     public bool RepairOnDeath;
     public int RepairAfterCombatSeconds;
@@ -108,6 +110,8 @@ public sealed class Config : IPluginConfiguration
                 new Message { AtPercent = 100, Title = "Gear Destroyed", Text = "There is nothing left to repair." },
             ];
         UpgradeRoles();
-        Version = 3;
+        if (Version < 4)
+            RepairInOutposts = RepairInSanctuary;
+        Version = 4;
     }
 }

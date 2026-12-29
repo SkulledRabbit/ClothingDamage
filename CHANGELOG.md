@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.8.1.0
+- "When I enter a sanctuary" is now two settings: one for towns and one for outposts in the field. If it was on, both are on.
+
 ## 0.8.0.0
 - Torn gloves show the sleeves of your top inside them, and torn boots show your trouser legs, with the rips those have. Skin only shows where both are torn. Sleeves no longer appear out of nowhere once the gloves are destroyed.
 - Moodles messages can follow all gear, one particular piece, or the most torn piece. Each of those can show its own status at the same time.

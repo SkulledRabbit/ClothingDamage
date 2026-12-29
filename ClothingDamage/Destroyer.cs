@@ -62,7 +62,8 @@ public sealed class Destroyer : IDisposable
     private ushort _race;
     private int _generation, _frame, _reloadAll = -1;
     private string _hiding = "";
-    private bool _fought, _dead, _wasFighting, _sanctuary = true;
+    private bool _fought, _dead, _wasFighting;
+    private readonly SanctuaryWatch _sanctuary = new();
     // Rips asked for by hand don't have to wait for the pause between updates.
     private bool _byHand;
     private int _making;
@@ -241,10 +242,8 @@ public sealed class Destroyer : IDisposable
 
     private void WatchSanctuary()
     {
-        var now = Game.InSanctuary;
-        if (now && !_sanctuary && _config.RepairInSanctuary)
+        if (_sanctuary.Update(Game.InSanctuary) switch { Sanctuary.Town => _config.RepairInSanctuary, Sanctuary.Outpost => _config.RepairInOutposts, _ => false })
             AutoRepair();
-        _sanctuary = now;
     }
 
     private void WatchGear(nint player)
@@ -729,7 +728,7 @@ public sealed class Destroyer : IDisposable
         var lines = new List<string>
         {
             $"Clothing Damage {typeof(Destroyer).Assembly.GetName().Version}, Penumbra API {_game.PenumbraVersion()?.ToString() ?? "not found"}, Glamourer {(_game.GlamourerLoaded ? "loaded" : "not loaded")}, Moodles {(!_config.UseMoodles ? "off" : _moodles.Problem.Length > 0 ? _moodles.Problem : "on")}",
-            $"Job {CurrentJobName} ({CurrentRole}), {Profile.Mode}, race c{_race:D4}, pending {_pending.Count}, saved up {Batch.Waiting}, busy {_job != null}, {(Progress.Length > 0 ? Progress.ToLowerInvariant() : "nothing to wait for")}, sanctuary {_sanctuary}, last error: {(LastError.Length > 0 ? LastError : "none")}",
+            $"Job {CurrentJobName} ({CurrentRole}), {Profile.Mode}, race c{_race:D4}, pending {_pending.Count}, saved up {Batch.Waiting}, busy {_job != null}, {(Progress.Length > 0 ? Progress.ToLowerInvariant() : "nothing to wait for")}, sanctuary {_sanctuary.Now.ToString().ToLowerInvariant()}, last error: {(LastError.Length > 0 ? LastError : "none")}",
         };
         lines.Add($"Sharing {(!_config.Share ? "off" : Store.Problem.Length > 0 ? $"failed: {Store.Problem}" : "on")}, sync plugins: {(_game.SyncPlugins is { Length: > 0 } n ? n : "none found")}, torn files: {string.Join(", ", Slots.Where(s => s.File != null).Select(s => $"{Path.GetFileName(s.File)} {(File.Exists(s.File) ? $"{new FileInfo(s.File!).Length / 1024} KB" : "missing")}"))}");
         for (var i = 0; i < 5; ++i)

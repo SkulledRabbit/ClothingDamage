@@ -412,12 +412,14 @@ public sealed class SettingsWindow : Window
         Check("Only rip in combat", ref _config.OnlyInCombat, "Turn off to include falls and other damage");
         ImGui.Separator();
         ImGui.TextUnformatted("Repair");
-        if (_config.RepairWithItem && (_config.RepairOnZoneChange || _config.RepairInSanctuary || _config.RepairOnDeath || _config.RepairAfterCombatSeconds > 0))
+        if (_config.RepairWithItem && (_config.RepairOnZoneChange || _config.RepairInSanctuary || _config.RepairInOutposts || _config.RepairOnDeath || _config.RepairAfterCombatSeconds > 0))
             Wrapped("To make paying for repairs the only way, turn the other options off.");
         if (_destroyer.Profile.Mode is TriggerMode.Durability)
             Wrapped($"{_destroyer.CurrentJobName} uses item durability, so only repairing the item itself fixes its gear.");
         Check("When I change zone", ref _config.RepairOnZoneChange);
-        Check("When I enter a sanctuary", ref _config.RepairInSanctuary, "Cities, settlements and other places where you get rested experience.\nTurn off \"When I change zone\" so moving between combat zones doesn't repair anything");
+        const string zones = "\nTurn off \"When I change zone\" so moving between combat zones doesn't repair anything";
+        Check("When I enter a town", ref _config.RepairInSanctuary, "Cities, inns, housing areas and similar places" + zones);
+        Check("When I enter an outpost", ref _config.RepairInOutposts, "Settlements and camps out in the field where you get rested experience, such as Camp Dragonhead.\nRevenant's Toll counts too, because it's part of Mor Dhona" + zones);
         Check("When I repair the item", ref _config.RepairWithItem, "Repairing an item at a mender or with dark matter fixes that piece.\nThe item has to be below 100% durability, or there is nothing to repair");
         Check("When I die", ref _config.RepairOnDeath, "Also cancels \"Rips when I die\"");
         Slider("After combat", ref _config.RepairAfterCombatSeconds, 0, 600, _config.RepairAfterCombatSeconds == 0 ? "never" : "%d seconds later");
