@@ -22,7 +22,13 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
     private static partial Regex GearPath();
 
     /// <param name="Hidden"> Body models of other slots, with the attributes this gear makes the game hide on them. </param>
-    public sealed record Source(string GamePath, string ActualPath, List<string> Bodies, List<(string Path, HashSet<string> Attributes)> Hidden);
+    /// <param name="Race"> The race and gender the gear was made for, and the one that wears it. </param>
+    /// <param name="Shapes"> The file that says how the game fits one to the other. </param>
+    public sealed record Source(string GamePath, string ActualPath, List<BareModel> Bodies, List<(BareModel Model, HashSet<string> Attributes)> Hidden,
+        (ushort Gear, ushort Wearer) Race, string Shapes, IReadOnlyDictionary<string, string> Bones);
+
+    /// <param name="Race"> The race and gender this body model was made for. </param>
+    public sealed record BareModel(string Path, ushort Race);
 
     // Which slots each slot's gear can hide parts of.
     private static readonly int[][] Hides = [[], [2, 3, 4], [1], [4], [3]];
@@ -133,17 +139,20 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
                     continue;
                 if (m.Groups[1].Value == "0000")
                     throw new InvalidOperationException("Nothing is worn in this slot.");
-                List<string> bodies = [];
+                var wearer = Race(player.Address);
+                List<BareModel> bodies = [];
                 foreach (var s in BodySlots(player.Address, slot))
-                    if (BodyFile(m.Groups[2].Value, s) is { } b)
+                    if (BodyFile(wearer, s) is { } b)
                         bodies.Add(b);
-                List<(string, HashSet<string>)> hidden = [];
+                List<(BareModel, HashSet<string>)> hidden = [];
                 foreach (var other in Hides[slot])
-                    if (HiddenAttributes(player.Address, other) is { Count: > 0 } names && BodyFile(m.Groups[2].Value, other) is { } o && !bodies.Contains(o))
+                    // Gloves and boots can also bring limbs of their own that the worn clothes don't have, so always look at those.
+                    if (HiddenAttributes(player.Address, other) is var names && (names.Count > 0 || slot is 2 or 4) && BodyFile(wearer, other) is { } o && !bodies.Contains(o))
                         hidden.Add((o, names));
                 // The listed file is the one on screen, which can lag behind the gear. Ask which file belongs to this gear instead.
                 var wanted = pi.GetIpcSubscriber<string, string>("Penumbra.ResolvePlayerPath").InvokeFunc(game);
-                return new Source(game, string.IsNullOrEmpty(wanted) ? actual : wanted, bodies, hidden);
+                return new Source(game, string.IsNullOrEmpty(wanted) ? actual : wanted, bodies, hidden, (ushort.Parse(m.Groups[2].Value), wearer),
+                    pi.GetIpcSubscriber<string, string>("Penumbra.ResolvePlayerPath").InvokeFunc("chara/xls/boneDeformer/human.pbd"), BoneParents(player.Address));
             }
         throw new InvalidOperationException("No model found in this slot.");
     }
@@ -195,17 +204,87 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
         }
     }
 
-    private string? BodyFile(string race, int slot)
-    {
-        var fallback = int.Parse(race) / 100 % 2 == 0 ? "0201" : "0101";
-        foreach (var c in new[] { race, fallback })
+    // The races the game falls back to when one has no model of its own.
+    private static ushort Fallback(ushort race)
+        => race switch
         {
-            var game = $"chara/equipment/e0000/model/c{c}e0000_{Suffix[slot]}.mdl";
+            0104 or 0201 => 0101,
+            0904 or 1501 => 0901,
+            1104 or 1201 or 1204 => 1101,
+            1304 or 1404 => 1301,
+            _ when race % 10 == 4 => 0104,
+            _ when race / 100 % 2 == 0 => 0201,
+            _ => 0101,
+        };
+
+    /// <summary> The bare body this character shows in a slot, which can be made for another race than the gear. </summary>
+    private BareModel? BodyFile(ushort wearer, int slot)
+    {
+        for (var race = wearer;; race = Fallback(race))
+        {
+            var game = $"chara/equipment/e0000/model/c{race:D4}e0000_{Suffix[slot]}.mdl";
             var actual = pi.GetIpcSubscriber<string, string>("Penumbra.ResolvePlayerPath").InvokeFunc(game);
-            if (Path.IsPathRooted(actual) ? File.Exists(actual) : data.FileExists(actual))
-                return actual;
+            var modded = Path.IsPathRooted(actual) && File.Exists(actual);
+            if (modded || (race == 0101 || HasOwnBody(race, slot)) && data.FileExists(actual))
+                return new BareModel(actual, race);
+            if (race == 0101)
+                return null;
         }
-        return null;
+    }
+
+    private readonly Dictionary<ushort, ushort> _ownBody = [];
+
+    /// <summary> Whether the game has a bare body of this race's own for a slot. </summary>
+    private bool HasOwnBody(ushort race, int slot)
+    {
+        if (!_ownBody.TryGetValue(race, out var bits))
+        {
+            var f = data.GetFile($"chara/xls/charadb/equipmentdeformerparameter/c{race:D4}.eqdp")?.Data;
+            // Two bytes of name, block size, block count, one offset for each block, then two bytes for each set. Bare skin is set 0.
+            if (f is { Length: > 8 } && BitConverter.ToUInt16(f, 4) is var blocks and > 0 && BitConverter.ToUInt16(f, 6) is var first and not ushort.MaxValue)
+                bits = BitConverter.ToUInt16(f, 6 + 2 * blocks + 2 * first);
+            _ownBody[race] = bits;
+        }
+        return (bits >> (2 * slot + 1) & 1) != 0;
+    }
+
+    /// <summary> Which bone each of the character's bones hangs from. </summary>
+    private unsafe Dictionary<string, string> BoneParents(nint player)
+    {
+        Dictionary<string, string> r = [];
+        try
+        {
+            var h = GetHuman(player);
+            if (h == null || h->Skeleton == null)
+                return r;
+            for (var i = 0; i < h->Skeleton->PartialSkeletonCount; ++i)
+            {
+                var pose = h->Skeleton->PartialSkeletons[i].GetHavokPose(0);
+                if (pose == null || pose->Skeleton == null)
+                    continue;
+                var s = pose->Skeleton;
+                for (var b = 0; b < s->Bones.Length; ++b)
+                    if (s->ParentIndices[b] is >= 0 and var p && s->Bones[b].Name.String is { } name && s->Bones[p].Name.String is { } parent)
+                        r.TryAdd(name, parent);
+            }
+        }
+        catch (Exception e)
+        {
+            log.Verbose($"Could not read the skeleton: {e.Message}");
+        }
+        return r;
+    }
+
+    private (string Path, RaceShapes Shapes)? _shapes;
+
+    /// <summary> Safe on any thread. Null if the body already has the gear's shape, or if the conversion isn't known. </summary>
+    public Reshape? ReshapeFor(Source s, BareModel body)
+    {
+        if (body.Race == s.Race.Gear)
+            return null;
+        if (_shapes is not { } known || known.Path != s.Shapes)
+            _shapes = known = (s.Shapes, new RaceShapes(Load(s.Shapes)));
+        return Reshape.Between(known.Shapes, body.Race, s.Race.Gear, s.Race.Wearer, s.Bones);
     }
 
     /// <summary> Safe on any thread. </summary>

@@ -8,8 +8,11 @@ public sealed class TearSettings
     public float LiningWidth = 0.04f, Thickness = 0.001f, ScrapArea = 3e-4f, Release = 0.5f, FitReach = 0.05f;
 }
 
-/// <summary> A bare body model. With <paramref name="Hidden"/> set, only the parts with those attributes are used. </summary>
-public sealed record BodySource(byte[] Data, IReadOnlySet<string>? Hidden = null);
+/// <summary>
+/// A bare body model. With <paramref name="Hidden"/> set, it belongs to another slot, and only the parts are used that the
+/// game hides because of this gear, or that this gear brings itself.
+/// </summary>
+public sealed record BodySource(byte[] Data, IReadOnlySet<string>? Hidden = null, Reshape? Reshape = null);
 
 /// <summary> One worn piece of gear with the installed body fitted beneath it. Rips always apply to the untouched original. </summary>
 public sealed partial class Garment
@@ -20,6 +23,7 @@ public sealed partial class Garment
     private readonly Mdl _gear;
     private readonly List<Mesh> _cloth, _keptSkin;
     private readonly Body? _body;
+    private readonly List<Joint> _joints;
     private readonly float _sign;
     private readonly TearSettings _settings;
     private readonly float _wholeArea;
@@ -71,11 +75,14 @@ public sealed partial class Garment
         // The first skin material is the body itself. Extras such as piercings would push past the game's material limit.
         List<Mesh> skin = [];
         var sign = _sign;
-        foreach (var (data, hidden) in bodies)
+        foreach (var (data, hidden, reshape) in bodies)
         {
             var b = Mdl.Read(data);
             foreach (var m in b.Meshes)
+            {
                 m.PromotePositions();
+                reshape?.Apply(m);
+            }
             sign = Winding(b.Meshes);
             var main = b.Meshes.Where(m => Skin().IsMatch(m.Material)).GroupBy(m => m.Material).MaxBy(g => g.Sum(m => m.Count));
             if (main == null)
@@ -83,9 +90,10 @@ public sealed partial class Garment
             if (hidden == null)
                 skin.AddRange(main);
             else
-                skin.AddRange(main.Where(m => TakeHidden(m, hidden)));
+                skin.AddRange(main.Where(m => TakeHidden(m, hidden, bare)));
         }
         _keptSkin = ownSkin;
+        _joints = Joint.Find(skin);
         if (skin.Count == 0 || !HasCloth)
             return;
 
@@ -282,16 +290,19 @@ public sealed partial class Garment
     /// Long boots and gloves make the game hide the limb parts they cover. Those parts belong to another slot's model,
     /// so holes would show nothing. They are carried along here instead, without the attribute that hides them.
     /// </summary>
-    private bool TakeHidden(Mesh m, IReadOnlySet<string> hidden)
+    private bool TakeHidden(Mesh m, IReadOnlySet<string> hidden, Bvh? bare)
     {
         var use = new bool[m.Subs.Count];
         for (var s = 0; s < use.Length; ++s)
         {
-            if (!m.Subs[s].Attributes.Any(hidden.Contains))
+            var limb = m.Subs[s].Attributes.Any(Body.Swapped.Contains);
+            if (!limb && !m.Subs[s].Attributes.Any(hidden.Contains))
                 continue;
             // Something else can hide parts too, such as a coat hiding the waist, so it has to be near this piece.
             var verts = Enumerable.Range(0, m.TriCount).Where(x => m.TriSub[x] == s).SelectMany(x => new[] { m.Tris[3 * x], m.Tris[3 * x + 1], m.Tris[3 * x + 2] }).Distinct().ToList();
-            use[s] = verts.Count > 0 && verts.Count(v => _left.Nearest(m.Position(v), 0.06f) != null) >= 0.3f * verts.Count;
+            use[s] = verts.Count > 0 && m.Subs[s].Attributes.Any(hidden.Contains) && verts.Count(v => _left.Nearest(m.Position(v), 0.06f) != null) >= 0.3f * verts.Count
+                // Gloves and boots often bring a plain arm or leg of their own. The installed body's has to replace it, or the two won't meet.
+             || verts.Count > 0 && limb && bare != null && verts.Count(v => bare.Nearest(m.Position(v), 0.02f) != null) >= 0.6f * verts.Count;
             if (use[s])
                 m.Subs[s].Attributes.Clear();
         }
@@ -400,6 +411,7 @@ public sealed partial class Garment
             }
         });
         var skin = _body?.Build(_left, _settings.Release) ?? [];
+        skin.AddRange(_joints.Select(j => j.Build(_left)).Where(m => m != null)!);
         return new Mdl
         {
             Radius = _gear.Radius, ModelClip = _gear.ModelClip, ShadowClip = _gear.ShadowClip, Flags1 = _gear.Flags1, Flags2 = _gear.Flags2,

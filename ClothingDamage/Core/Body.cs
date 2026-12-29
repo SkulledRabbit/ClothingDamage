@@ -9,7 +9,7 @@ public sealed class Body
     private static readonly HashSet<string> WaistBones = ["n_hara", "j_kosi", "j_sebo_a", "j_asi_a_l", "j_asi_a_r"];
     // Parts of limbs and neck that the game hides when gloves, boots or a collar bring their own. The other model is made
     // to fit the bare body exactly, so the skin has to stay as it is where one of these starts.
-    private static readonly HashSet<string> Swapped = ["atr_ude", "atr_hij", "atr_arm", "atr_nek", "atr_inr", "atr_hiz", "atr_sne", "atr_leg", "atr_lpd", "atr_kod"];
+    public static readonly HashSet<string> Swapped = ["atr_ude", "atr_hij", "atr_arm", "atr_nek", "atr_inr", "atr_hiz", "atr_sne", "atr_leg", "atr_lpd", "atr_kod"];
     private static readonly Vector3[] Fan = MakeFan();
 
     private readonly List<Mesh> _meshes;

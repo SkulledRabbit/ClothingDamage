@@ -444,6 +444,12 @@ public sealed class Destroyer : IDisposable
 
     private sealed record Result(int Index, Slot Slot, Garment? Garment, List<Rip> Rips, string? File, bool Destroyed, float Remaining, long Ms, string? Problem);
 
+    private byte[] Bare(Game.Source source)
+    {
+        var data = _game.Load(source.Bodies[0].Path);
+        return _game.ReshapeFor(source, source.Bodies[0])?.Apply(data) ?? data;
+    }
+
     /// <summary> Runs in the background and only reads the slot. </summary>
     private Result Tear(Work work, Profile profile, RipMix mix, float destroyedAt, float release, bool loose, Random rng)
     {
@@ -455,8 +461,8 @@ public sealed class Destroyer : IDisposable
             var garment = slot.Garment;
             if (garment == null)
             {
-                var bodies = slot.Source!.Bodies.Select(b => new BodySource(_game.Load(b)))
-                    .Concat(slot.Source.Hidden.Select(h => new BodySource(_game.Load(h.Path), h.Attributes))).ToList();
+                var bodies = slot.Source!.Bodies.Select(b => new BodySource(_game.Load(b.Path), null, _game.ReshapeFor(slot.Source, b)))
+                    .Concat(slot.Source.Hidden.Select(h => new BodySource(_game.Load(h.Model.Path), h.Attributes, _game.ReshapeFor(slot.Source, h.Model)))).ToList();
                 garment = new Garment(_game.Load(slot.Source.ActualPath), bodies, index == 1, new TearSettings { Release = release });
                 if (!garment.HasCloth)
                     return new Result(index, slot, null, rips, null, false, 1, watch.ElapsedMilliseconds, "This piece has no clothing to tear.");
@@ -501,7 +507,7 @@ public sealed class Destroyer : IDisposable
                 return new Result(index, slot, garment, rips, null, false, 1, watch.ElapsedMilliseconds, null);
             var model = gone ? null : garment.Model();
             gone |= model == null;
-            model ??= slot.Source!.Bodies.Count > 0 ? _game.Load(slot.Source.Bodies[0]) : garment.Nothing();
+            model ??= slot.Source!.Bodies.Count > 0 ? Bare(slot.Source) : garment.Nothing();
             File.WriteAllBytes(file, model);
             return new Result(index, slot, garment, rips, file, gone, gone ? 0 : garment.Remaining, watch.ElapsedMilliseconds, null);
         }
@@ -644,7 +650,7 @@ public sealed class Destroyer : IDisposable
             var s = Slots[i];
             lines.Add($"{Game.SlotNames[i]}: e{Game.Equipped(p, i) & 0xFFFF:D4}, durability {(_worn[i] is { } w ? $"{w.Durability:P1}" : "?")}, {s.Rips.Count} rips{(s.Garment != null ? $" ({s.Garment.Vertices} vertices, merged {s.Garment.Merged}x)" : "")}, {s.Remaining:P0} left{(s.Destroyed ? ", destroyed" : "")}, built in {s.BuildMs} ms, {(s.Reload.Length > 0 ? s.Reload : "no reload yet")}{(s.Garment != null ? $", squeeze {s.Garment.Squeeze * 1000:F1} mm" : "")}{(s.Problem != null ? $", problem: {s.Problem}" : "")}");
             if (s.Source != null)
-                lines.Add($"    {s.Source.GamePath} | {Path.GetFileName(s.Source.ActualPath)} | bodies: {string.Join(", ", s.Source.Bodies.Select(Path.GetFileName))} | hidden: {(s.Source.Hidden.Count == 0 ? "none" : string.Join(", ", s.Source.Hidden.Select(h => $"{Path.GetFileName(h.Path)} [{string.Join(" ", h.Attributes)}]")))}");
+                lines.Add($"    {s.Source.GamePath} | {Path.GetFileName(s.Source.ActualPath)} | bodies: {string.Join(", ", s.Source.Bodies.Select(b => $"{Path.GetFileName(b.Path)} (c{b.Race:D4})"))} | hidden: {(s.Source.Hidden.Count == 0 ? "none" : string.Join(", ", s.Source.Hidden.Select(h => $"{Path.GetFileName(h.Model.Path)} (c{h.Model.Race:D4}) [{string.Join(" ", h.Attributes)}]")))}");
         }
         return string.Join("\n", lines);
     }

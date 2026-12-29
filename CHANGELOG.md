@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.2.0
+## 0.7.3.0
 - Moodles messages can follow all gear, one particular piece, or the most torn piece. Each of those can show its own status at the same time.
 - New `{piece}` placeholder for Moodles messages.
 - One default for everyone. Add a role, such as tanks, or a single job to give it its own settings. Role settings you had changed are carried over.
@@ -8,6 +8,7 @@
 - New **Jitter** setting: makes the health needed for each rip random.
 - New **Remove loose cloth** option, on by default: cloth cut free on every side falls off. Sleeves and trouser legs that were cut through stay.
 - Skin, breasts above all, no longer pushes through cloth that isn't torn. It now moves with the clothes covering it, whatever the bust size, body scaling or movement.
+- Torn gloves, boots and other gear made for another race or gender now show your installed body, converted to fit, instead of a plain one that didn't line up.
 - No more gap in the arm or leg where long gloves or boots bring their own skin.
 - The Status tab shows how many rips are pending and what they're waiting for. Rips from the buttons and commands no longer wait for the pause between shared updates.
 - Skin that springs back inside a hole no longer hangs in front of the cloth below it.

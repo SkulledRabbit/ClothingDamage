@@ -101,6 +101,8 @@ The plugin asks Penumbra which model files belong to the gear and which to the b
 
 Long gloves, boots and coats make the game hide body parts that belong to other slots, such as forearms or shins. Those parts are collected as well, so a hole in a long boot shows a leg instead of nothing.
 
+Gear is often made for another race or gender than yours. Many gloves, for example, only exist for a male Midlander, and the game reshapes them for everyone else. The bare body has to go into the same file, so it would be reshaped as well and end up in the wrong place. The plugin therefore finds the body your character really has, and uses the game's own table for these changes to work out the shape that comes out right in the end.
+
 ### 4. Placing a rip
 
 A random point is picked on cloth that is still there, favouring cloth visible from the outside. The size comes from **Rips to destroy a piece**. Each rip is made large enough to keep the piece on course to be destroyed after about that many, which also makes up for earlier rips that overlapped.
@@ -134,7 +136,7 @@ New vertices take on blended positions, texture coordinates, colours and bone we
 
 Clothes in this game are often smaller than the body beneath them, which would make skin poke through.
 
-- **Squeeze:** skin that would stick out is moved inwards until it sits 3 mm under the innermost layer of cloth, then smoothed. Skin the outfit already showed never moves, and neither do the open edges where two body parts meet, such as wrists and neck. The same goes for the joints at elbows, knees and shins, because the game hides the body's own forearm or shin when gloves or boots bring theirs, and the two have to meet exactly.
+- **Squeeze:** skin that would stick out is moved inwards until it sits 3 mm under the innermost layer of cloth, then smoothed. Skin the outfit already showed never moves, and neither do the open edges where two body parts meet, such as wrists and neck. The same goes for the joints at elbows, knees and shins, because the game hides the body's own forearm or shin when gloves or boots bring theirs, and the two have to meet exactly. In case the other one is made less precisely, the skin also goes on a little beneath it, so nobody can look through the joint.
 - **Movement:** skin close beneath cloth takes on the bone weights of that cloth, so both move together. Without this, the bust setting, body scaling or movement would push it through.
 - **Springing back:** where the cloth over squeezed skin is torn away, the skin returns to its natural shape. Cloth that is still there, such as a strap, keeps holding it, and skin coming out of a hole can't hang in front of the cloth beside it. **Body springs back** sets how easily it lets go.
 - **Hidden skin** is removed. For each point, 17 lines are sent outwards. If cloth blocks all of them, nobody can see that skin.
@@ -202,6 +204,7 @@ It makes no web requests, sends nothing to the game's servers and presses no but
 - **Big game patches break it for a while.** It has to be checked and rebuilt when Dalamud moves to a new API level.
 - **Penumbra needs a collection** for your character. The empty collection can't be used.
 - **Changing mods while torn:** if you change the mod of an outfit that is already torn, repair the piece to pick up the new version.
+- **Gloves that aren't torn keep their own arm.** If they bring one, it's the plain game skin, and it can look a little different from your body mod where the sleeve above is torn.
 - **Extras on the body**, such as piercings with their own material, aren't shown in the holes. Only the main skin is.
 - **Torn gear is heavier** than normal gear. Players whose sync plugin limits heavy characters may see you paused.
 - **In a shared fight**, others may only see the damage after it ends, because sync plugins can wait until combat is over.
@@ -237,6 +240,7 @@ On other systems, add `-p:DalamudLibPath=/path/to/dalamud/` with the slash at th
 | `Core/Tear.cs`, `Core/Merge.cs` | Rip shapes, cutting, merging |
 | `Core/Loose.cs` | Finding cloth that would fall off |
 | `Core/Body.cs`, `Core/Garment.cs` | Fitting the body, putting a torn piece together |
+| `Core/Reshape.cs`, `Core/Joint.cs` | Converting the body between races, closing gaps at elbows and knees |
 | `Core/Mdl.cs`, `Core/Geometry.cs` | Reading and writing models, geometry helpers |
 | `Core/Penumbra.cs` | The rules for what gear hides |
 
