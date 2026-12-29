@@ -70,7 +70,7 @@ flowchart TD
 
 ### 1. Deciding when to rip
 
-Every frame, the plugin reads your own current and maximum health. All jobs share one default, and any job can be given settings of its own. There are three modes:
+Every frame, the plugin reads your own current and maximum health. Everyone shares one default. Any role, such as tanks, and any single job can be given settings of its own: a job's own settings come first, then its role's, then the default. There are three modes:
 
 | Mode | When a rip happens |
 |---|---|
@@ -78,7 +78,7 @@ Every frame, the plugin reads your own current and maximum health. All jobs shar
 | **Health level reached** | Each time you fall past a mark. At 25%, the marks are 75%, 50%, 25% and 0%. A mark counts once, and again after you heal to full. An option makes it count again as soon as you heal above it. |
 | **Item durability** | Each piece follows the durability of its own item. At 8 rips to destroy, a piece at 75% durability has 2 rips. |
 
-The default step is 25% of maximum health. Tanks lose far more health in total, so you may want to give them a larger one. Crafters and gatherers are left alone unless you turn that off or add one of them.
+The default step is 25% of maximum health. Tanks lose far more health in total, so you may want to add them with a larger one. Crafters and gatherers are left alone unless you turn that off or add them.
 
 - **Jitter** makes the amount random for **Total health lost**. With a step of 200% and a jitter of 50%, each step takes somewhere between 150% and 250%. A new amount is picked after every step. It never goes below 1%.
 - A change in **maximum** health, such as food, level sync or a new job, is not treated as damage.

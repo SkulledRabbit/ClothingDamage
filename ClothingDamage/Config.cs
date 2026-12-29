@@ -37,7 +37,9 @@ public sealed class Config : IPluginConfiguration
     public bool DropLoose = true;
     public Profile Default = new();
     public bool SkipCrafters = true;
-    /// <summary> Jobs that don't use the default. </summary>
+    /// <summary> Roles that don't use the default. </summary>
+    public Dictionary<Role, Profile> ByRole = [];
+    /// <summary> Jobs that use neither the default nor their role's settings. </summary>
     public Dictionary<uint, Profile> Jobs = [];
     /// <summary> Only in settings from before version 3, which had a profile for each role. </summary>
     public Dictionary<Role, Profile>? Roles;
@@ -67,15 +69,15 @@ public sealed class Config : IPluginConfiguration
     }
 
     public Profile For(uint job, Role role)
-        => Jobs.TryGetValue(job, out var p) ? p : SkipCrafters && role is Role.CraftingGathering ? Off : Default;
+        => Jobs.TryGetValue(job, out var p) || ByRole.TryGetValue(role, out p) ? p : SkipCrafters && role is Role.CraftingGathering ? Off : Default;
 
     private static readonly Profile Off = new() { Enabled = false };
 
     /// <summary>
-    /// Turn the old settings for each role into one default. Only roles the player changed matter: the first becomes the
-    /// default, and the jobs of any that differ from it get settings of their own.
+    /// Turn the old settings, one for each role, into a default and exceptions. Only roles the player changed matter:
+    /// the first becomes the default, and any that differ from it keep their own.
     /// </summary>
-    public void DropRoles(IReadOnlyCollection<(uint Id, Role Role)> jobs)
+    private void UpgradeRoles()
     {
         if (Roles is not { } roles)
             return;
@@ -85,8 +87,10 @@ public sealed class Config : IPluginConfiguration
         if (changed.FindIndex(r => r is not Role.CraftingGathering) is >= 0 and var first)
             Default = roles[changed[first]].Clone();
         foreach (var r in changed.Where(r => !roles[r].Same(Default) && (roles[r].Enabled || r is not Role.CraftingGathering)))
-            foreach (var (id, _) in jobs.Where(j => j.Role == r))
-                Jobs.TryAdd(id, roles[r].Clone());
+            ByRole.TryAdd(r, roles[r].Clone());
+        // Tanks used to start with a wider step. Keep it for everyone who never touched any of this.
+        if (changed.Count == 0)
+            ByRole.TryAdd(Role.Tank, Factory(Role.Tank));
         SkipCrafters = !roles.TryGetValue(Role.CraftingGathering, out var c) || !c.Enabled;
         Roles = null;
     }
@@ -103,6 +107,7 @@ public sealed class Config : IPluginConfiguration
                 new Message { AtPercent = 65, Title = "Gear in Tatters", Text = "Barely holding together. Destroyed: {destroyed}." },
                 new Message { AtPercent = 100, Title = "Gear Destroyed", Text = "There is nothing left to repair." },
             ];
+        UpgradeRoles();
         Version = 3;
     }
 }

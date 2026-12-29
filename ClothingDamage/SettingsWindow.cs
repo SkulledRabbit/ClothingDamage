@@ -9,6 +9,7 @@ namespace ClothingDamage;
 
 public sealed class SettingsWindow : Window
 {
+    private static readonly string[] RoleNames = ["Tanks", "Healers", "Melee DPS", "Physical ranged DPS", "Casters", "Crafters and gatherers"];
     private static readonly Vector4 Warn = new(1, 0.6f, 0.3f, 1);
 
     private readonly Config _config;
@@ -18,6 +19,8 @@ public sealed class SettingsWindow : Window
     private readonly List<(uint Id, string Name, Role Role)> _jobs;
     private readonly List<(uint Icon, string Name)> _icons;
     private readonly ITextureProvider _textures;
+    // Chosen in the dropdown: a role, or a job if there is no role.
+    private Role? _addRole = Role.Tank;
     private uint _addJob;
     private string _iconSearch = "";
 
@@ -309,57 +312,77 @@ public sealed class SettingsWindow : Window
     private void Damage()
     {
         ImGui.BeginChild("damage");
-        ImGui.TextUnformatted("Default for all jobs");
+        ImGui.TextUnformatted("Default for everyone");
         ImGui.PushID("default");
         ImGui.Indent();
         Edit(_config.Default);
         ImGui.Unindent();
         ImGui.PopID();
-        Check("Leave crafters and gatherers alone", ref _config.SkipCrafters, "Unless you add settings for one of them below");
+        Check("Leave crafters and gatherers alone", ref _config.SkipCrafters, "Unless you add settings for them below");
         ImGui.Separator();
-        ImGui.TextUnformatted("Jobs with their own settings");
-        if (_config.Jobs.Count == 0)
-            ImGui.TextDisabled("None. Every job uses the default.");
-        foreach (var (id, p) in _config.Jobs.ToArray())
+        ImGui.TextUnformatted("Roles and jobs with their own settings");
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("A job's own settings come first, then those of its role, then the default");
+        if (_config.Jobs.Count + _config.ByRole.Count == 0)
+            ImGui.TextDisabled("None. Everyone uses the default.");
+        var used = _destroyer.Profile;
+        foreach (var (role, p) in _config.ByRole.OrderBy(r => r.Key).ToArray())
+            Own($"role{role}", RoleNames[(int)role], p, used, () => _config.ByRole.Remove(role));
+        foreach (var (id, p) in _config.Jobs.OrderBy(j => _jobs.FindIndex(x => x.Id == j.Key)).ToArray())
+            Own($"job{id}", JobName(id), p, used, () => _config.Jobs.Remove(id));
+
+        ImGui.Spacing();
+        if (_addRole == null && _addJob == 0)
+            _addRole = Role.Tank;
+        ImGui.SetNextItemWidth(220);
+        if (ImGui.BeginCombo("##add", _addRole is { } chosen ? RoleNames[(int)chosen] : JobName(_addJob)))
         {
-            ImGui.PushID((int)id + 100);
-            var name = _jobs.FirstOrDefault(j => j.Id == id).Name ?? $"Job {id}";
-            if (ImGui.CollapsingHeader($"{name}{(id == _destroyer.CurrentJob ? " (current job)" : "")}###header"))
-            {
-                ImGui.Indent();
-                Edit(p);
-                if (ImGui.Button("Use the default again"))
-                {
-                    _config.Jobs.Remove(id);
-                    _save();
-                }
-                ImGui.Unindent();
-            }
-            ImGui.PopID();
-        }
-        if (_addJob == 0)
-            _addJob = _destroyer.CurrentJob;
-        ImGui.SetNextItemWidth(120);
-        if (ImGui.BeginCombo("##job", _jobs.FirstOrDefault(j => j.Id == _addJob).Name ?? "Job"))
-        {
+            ImGui.TextDisabled("Roles");
+            for (var i = 0; i < RoleNames.Length; ++i)
+                if (ImGui.Selectable(RoleNames[i], _addRole == (Role)i))
+                    (_addRole, _addJob) = ((Role)i, 0);
+            ImGui.Separator();
+            ImGui.TextDisabled("Jobs");
             foreach (var j in _jobs)
-                if (ImGui.Selectable(j.Name, j.Id == _addJob))
-                    _addJob = j.Id;
+                if (ImGui.Selectable($"{j.Name}##{j.Id}", _addRole == null && j.Id == _addJob))
+                    (_addRole, _addJob) = (null, j.Id);
             ImGui.EndCombo();
         }
         ImGui.SameLine();
-        var there = _config.Jobs.ContainsKey(_addJob);
-        ImGui.BeginDisabled(there || _addJob == 0);
-        if (ImGui.Button(there ? "Already added" : "Add settings for this job"))
+        var there = _addRole is { } r ? _config.ByRole.ContainsKey(r) : _config.Jobs.ContainsKey(_addJob);
+        ImGui.BeginDisabled(there);
+        if (ImGui.Button(there ? "Already added" : "Add"))
         {
-            // Starts as a copy of the default. Someone adding a job wants it on, crafters included.
-            var own = _config.Default.Clone();
+            // Starts as a copy of what applies now, but switched on, since that's why someone adds it.
+            var own = (_addRole == null && _config.ByRole.TryGetValue(_jobs.First(j => j.Id == _addJob).Role, out var from) ? from : _config.Default).Clone();
             own.Enabled = true;
-            _config.Jobs[_addJob] = own;
+            if (_addRole is { } role)
+                _config.ByRole[role] = own;
+            else
+                _config.Jobs[_addJob] = own;
             _save();
         }
         ImGui.EndDisabled();
         ImGui.EndChild();
+    }
+
+    private string JobName(uint id) => _jobs.FirstOrDefault(j => j.Id == id).Name ?? $"Job {id}";
+
+    private void Own(string id, string name, Profile p, Profile used, System.Action remove)
+    {
+        ImGui.PushID(id);
+        if (ImGui.CollapsingHeader($"{name}{(ReferenceEquals(p, used) ? " (in use now)" : "")}###header"))
+        {
+            ImGui.Indent();
+            Edit(p);
+            if (ImGui.Button("Remove these settings"))
+            {
+                remove();
+                _save();
+            }
+            ImGui.Unindent();
+        }
+        ImGui.PopID();
     }
 
     private void Gear()
