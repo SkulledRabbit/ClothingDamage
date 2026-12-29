@@ -265,20 +265,16 @@ public sealed class Destroyer : IDisposable
 
     private void UpdateStatus()
     {
-        var worn = Enumerable.Range(0, 5).Where(i => _config.Slots[i] && (Slots[i].Equipped & 0xFFFF) != 0 && Slots[i].Problem == null).ToList();
-        var left = 1 - _config.DestroyedAtPercent / 100f;
-        // A piece counts as fully torn at the point where it is destroyed.
-        var torn = worn.Count == 0 ? 0 : (int)MathF.Ceiling(worn.Average(i => Slots[i].Destroyed ? 1 : Math.Clamp((1 - Slots[i].Remaining) / left, 0, 1)) * 100 - 0.01f);
-        var message = _config.UseMoodles && torn > 0 ? _config.Messages.Where(m => m.AtPercent <= torn).MaxBy(m => m.AtPercent) : null;
-        if (message == null || message.Title.Length == 0)
+        if (!_config.UseMoodles)
         {
             _moodles.Hide();
             return;
         }
-        var gone = worn.Where(i => Slots[i].Destroyed).Select(i => Game.SlotNames[i].ToLowerInvariant()).ToList();
-        string Fill(string s) => s.Replace("{torn}", torn.ToString()).Replace("{rips}", worn.Sum(i => Slots[i].Rips.Count).ToString())
-            .Replace("{destroyed}", gone.Count == 0 ? "nothing" : string.Join(", ", gone));
-        _moodles.Show(message.Icon == 0 ? DefaultIcon : message.Icon, Fill(message.Title), Fill(message.Text));
+        // A piece counts as fully torn at the point where it is destroyed.
+        var left = 1 - _config.DestroyedAtPercent / 100f;
+        var pieces = Slots.Select((s, i) => (s.Equipped & 0xFFFF) == 0 || s.Problem != null ? (Statuses.Piece?)null
+            : new Statuses.Piece(Game.SlotNames[i], _config.Slots[i], Math.Clamp((1 - s.Remaining) / left, 0, 1), s.Destroyed, s.Rips.Count)).ToList();
+        _moodles.Show(Statuses.Pick(_config.Messages, pieces, DefaultIcon));
     }
 
     /// <summary> Used for messages without an icon of their own. </summary>

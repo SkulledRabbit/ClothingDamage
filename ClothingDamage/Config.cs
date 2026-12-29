@@ -6,9 +6,10 @@ namespace ClothingDamage;
 
 public enum Role { Tank, Healer, Melee, PhysicalRanged, Caster, CraftingGathering }
 
-/// <summary> A status shown once this much of the gear is torn. </summary>
+/// <summary> A status shown once this much of the gear, or of one piece, is torn. </summary>
 public sealed class Message
 {
+    public Follows Follows;
     public int AtPercent = 1;
     public uint Icon;
     public string Title = "";

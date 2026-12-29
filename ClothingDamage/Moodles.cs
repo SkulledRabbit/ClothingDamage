@@ -5,21 +5,27 @@ using StatusInfo = (int Version, System.Guid Id, int Icon, string Title, string 
 
 namespace ClothingDamage;
 
-/// <summary> Shows one status through Moodles that follows how torn the gear is. Framework thread only. </summary>
+/// <summary> Shows statuses through Moodles that follow how torn the gear is, one for each thing followed. Framework thread only. </summary>
 public sealed class Moodles(IDalamudPluginInterface pi, IObjectTable objects, IPluginLog log)
 {
-    private static readonly Guid Id = new("6f0b7c1e-3d5a-4c55-9d0c-7e1f6a2b9c41");
-    private (uint, string, string)? _shown;
+    private readonly Dictionary<Follows, Statuses.Shown> _shown = [];
+    private readonly HashSet<Follows> _unconfirmed = [];
     private int _checkIn = -1;
+
+    // Moodles replaces a status that has the same ID, so each one needs its own.
+    private static Guid Id(Follows f) => new($"6f0b7c1e-3d5a-4c55-9d0c-7e1f6a2b9c{0x41 + (int)f:x2}");
 
     public bool Loaded => pi.InstalledPlugins.Any(p => p is { InternalName: "Moodles", IsLoaded: true });
 
-    /// <summary> Why the status isn't showing, or empty. </summary>
+    /// <summary> Why a status isn't showing, or empty. </summary>
     public string Problem { get; private set; } = "";
 
-    public void Show(uint icon, string title, string text)
+    /// <summary> Show exactly these. </summary>
+    public void Show(IReadOnlyDictionary<Follows, Statuses.Shown> wanted)
     {
-        if (_shown == (icon, title, text) || objects.LocalPlayer is not { } me)
+        Remove(_shown.Keys.Where(f => !wanted.ContainsKey(f)).ToList());
+        var changed = wanted.Where(w => !_shown.TryGetValue(w.Key, out var now) || now != w.Value).ToList();
+        if (changed.Count == 0 || objects.LocalPlayer is not { } me)
             return;
         if (!Loaded)
         {
@@ -29,10 +35,14 @@ public sealed class Moodles(IDalamudPluginInterface pi, IObjectTable objects, IP
         try
         {
             var name = $"{me.Name.TextValue}@{me.HomeWorld.Value.Name}";
-            StatusInfo info = (2, Id, (int)icon, title, text, "", -1, 1, 1, 0, 0, Guid.Empty, 0, name, "", false);
-            info.Version = Version();
-            pi.GetIpcSubscriber<StatusInfo, nint, object?>("Moodles.AddOrUpdateMoodleByDataByPtrV2").InvokeAction(info, me.Address);
-            _shown = (icon, title, text);
+            var version = Version();
+            foreach (var (follows, s) in changed.OrderBy(c => c.Key))
+            {
+                StatusInfo info = (version, Id(follows), (int)s.Icon, s.Title, s.Text, "", -1, 1, 1, 0, 0, Guid.Empty, 0, name, "", false);
+                pi.GetIpcSubscriber<StatusInfo, nint, object?>("Moodles.AddOrUpdateMoodleByDataByPtrV2").InvokeAction(info, me.Address);
+                _shown[follows] = s;
+                _unconfirmed.Add(follows);
+            }
             _checkIn = 30;
         }
         catch (Exception e)
@@ -45,18 +55,21 @@ public sealed class Moodles(IDalamudPluginInterface pi, IObjectTable objects, IP
     private int Version()
         => pi.GetIpcSubscriber<int>("Moodles.Version").InvokeFunc();
 
-    /// <summary> Moodles turns requests down silently, so look whether the status arrived. </summary>
+    /// <summary> Moodles turns requests down silently, so look whether the statuses arrived. </summary>
     public void Tick()
     {
-        if (_checkIn < 0 || --_checkIn >= 0 || _shown == null || objects.LocalPlayer is not { } me)
+        if (_checkIn < 0 || --_checkIn >= 0 || _unconfirmed.Count == 0 || objects.LocalPlayer is not { } me)
             return;
         try
         {
-            var list = pi.GetIpcSubscriber<nint, List<StatusInfo>>("Moodles.GetStatusManagerInfoByPtrV2").InvokeFunc(me.Address);
-            Problem = list.Any(s => s.Id == Id) ? "" : "Moodles blocked the status. In Moodles' settings, turn on \"Allow other plugins apply Moodles\" and "
+            var there = pi.GetIpcSubscriber<nint, List<StatusInfo>>("Moodles.GetStatusManagerInfoByPtrV2").InvokeFunc(me.Address).Select(s => s.Id).ToHashSet();
+            // Only the ones just sent. Others may have been clicked off on purpose.
+            var missing = _unconfirmed.Where(f => _shown.ContainsKey(f) && !there.Contains(Id(f))).ToList();
+            _unconfirmed.Clear();
+            Problem = missing.Count == 0 ? "" : "Moodles blocked the status. In Moodles' settings, turn on \"Allow other plugins apply Moodles\" and "
               + "\"Allow applying moodles from party members\". If it's still blocked, it also needs \"from everyone\".";
-            if (Problem.Length > 0)
-                _shown = null;
+            foreach (var f in missing)
+                _shown.Remove(f);
         }
         catch (Exception e)
         {
@@ -64,18 +77,27 @@ public sealed class Moodles(IDalamudPluginInterface pi, IObjectTable objects, IP
         }
     }
 
-    public void Hide()
+    public void Hide() => Remove(_shown.Keys.ToList());
+
+    private void Remove(List<Follows> which)
     {
-        if (_shown == null)
+        if (which.Count == 0)
             return;
-        _shown = null;
-        _checkIn = -1;
+        foreach (var f in which)
+        {
+            _shown.Remove(f);
+            _unconfirmed.Remove(f);
+        }
         if (!Loaded || objects.LocalPlayer is not { } me)
             return;
-        try { pi.GetIpcSubscriber<List<Guid>, nint, object?>("Moodles.RemoveMoodlesByPtrV2").InvokeAction([Id], me.Address); }
+        try { pi.GetIpcSubscriber<List<Guid>, nint, object?>("Moodles.RemoveMoodlesByPtrV2").InvokeAction(which.Select(Id).ToList(), me.Address); }
         catch (Exception e) { log.Warning(e, "Could not remove the Moodles status"); }
     }
 
-    /// <summary> Zone changes and logins can drop the status, so send it again next time. </summary>
-    public void Forget() => _shown = null;
+    /// <summary> Zone changes and logins can drop statuses, so send them again next time. </summary>
+    public void Forget()
+    {
+        _shown.Clear();
+        _unconfirmed.Clear();
+    }
 }

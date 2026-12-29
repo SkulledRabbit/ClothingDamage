@@ -231,22 +231,30 @@ public sealed class SettingsWindow : Window
 
     private void Moodles()
     {
-        Check("Show a status with Moodles", ref _config.UseMoodles);
+        Check("Show statuses with Moodles", ref _config.UseMoodles);
         if (_config.UseMoodles && _destroyer.MoodlesProblem.Length > 0)
         {
             ImGui.PushTextWrapPos();
             ImGui.TextColored(Warn, _destroyer.MoodlesProblem);
             ImGui.PopTextWrapPos();
         }
-        Wrapped("The message with the highest percentage you've reached is shown. You can use {torn}, {rips} and {destroyed}, "
-          + "for example \"{torn}% torn\". Moodles' own formatting tags work too.");
+        Wrapped("Choose what each message follows. All gear, the most torn piece and every single piece can each show one status at the same time: "
+          + "the message with the highest percentage reached. 50% is halfway to destroyed, and 100% is destroyed.");
+        Wrapped("You can use {torn}, {rips}, {piece} and {destroyed}, for example \"{piece}: {torn}% torn\". Moodles' own formatting tags work too.");
         ImGui.BeginChild("messages");
         for (var i = 0; i < _config.Messages.Count; ++i)
         {
             var m = _config.Messages[i];
             ImGui.PushID(i);
             ImGui.Separator();
-            Slider("When this much is torn", ref m.AtPercent, 1, 100, "%d%%");
+            ImGui.SetNextItemWidth(220);
+            var follows = (int)m.Follows;
+            if (ImGui.Combo("Follows", ref follows, "All gear together\0Head\0Body\0Hands\0Legs\0Feet\0Most torn piece\0"))
+            {
+                m.Follows = (Follows)follows;
+                _save();
+            }
+            Slider("When this much is torn", ref m.AtPercent, 1, 100, m.AtPercent == 100 ? "100%% (destroyed)" : "%d%%");
             IconPicker(m);
             ImGui.SetNextItemWidth(320);
             if (ImGui.InputText("Title", ref m.Title, 120))

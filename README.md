@@ -35,7 +35,7 @@ Optional:
 |---|---|
 | Glamourer | Used by the sync plugins below, and helps them notice changes |
 | Lightless Sync or Sundouleia | Players you are paired with see your torn gear |
-| Moodles | A status on your character that describes the damage |
+| Moodles | Statuses on your character that describe the damage |
 
 **Installed from this plugin's own link?** That link keeps working, so you don't have to change anything. Just don't add both.
 
@@ -172,7 +172,19 @@ This plugin sends nothing over the internet itself. Lightless Sync and Sundoulei
 
 ### 12. Moodles
 
-If you turn it on, one status shows how torn your gear is. You can write your own messages for different amounts of damage and use `{torn}`, `{rips}` and `{destroyed}` in them.
+If you turn it on, statuses show how torn your gear is. For each message you choose what it follows and from how much damage it shows:
+
+| Follows | Shows |
+|---|---|
+| **All gear together** | The average of the pieces you've allowed to be torn |
+| **Head, Body, Hands, Legs** or **Feet** | That piece alone |
+| **Most torn piece** | Whichever piece is worst off |
+
+Each of these can show one status at a time: the message with the highest percentage reached. So "top half torn" and "feet destroyed" can both be up at once, next to one for your gear as a whole. 50% is halfway to destroyed, and 100% is only reached once the gear is really destroyed.
+
+In titles and texts, `{torn}` is the percentage, `{rips}` the number of rips, `{piece}` the piece the message follows, and `{destroyed}` a list of everything that is gone.
+
+Moodles tells statuses apart by an ID and replaces one that has the same ID, so everything that can be followed has its own.
 
 ### What it reads and writes
 
@@ -180,7 +192,7 @@ If you turn it on, one status shows how torn your gear is. You can write your ow
 |---|---|
 | Your character's health, job, worn gear and item durability | Torn models in Penumbra's mod folder, or in its own settings folder with sharing off |
 | Whether you're in combat, PvP or a sanctuary | Its settings |
-| Gear and body model files | Temporary Penumbra changes, and one Moodles status if enabled |
+| Gear and body model files | Temporary Penumbra changes, and Moodles statuses if enabled |
 
 It makes no web requests, sends nothing to the game's servers and presses no buttons for you.
 
@@ -219,6 +231,7 @@ On other systems, add `-p:DalamudLibPath=/path/to/dalamud/` with the slash at th
 | `Destroyer.cs` | Turns damage into rips and keeps the character up to date |
 | `Game.cs`, `Moodles.cs` | Everything that talks to the game and to other plugins |
 | `Store.cs` | Where torn models are kept and when they are deleted |
+| `Statuses.cs` | Which Moodles statuses fit the damage |
 | `Core/Health.cs` | The three modes and saving up rips |
 | `Core/Tear.cs`, `Core/Merge.cs` | Rip shapes, cutting, merging |
 | `Core/Loose.cs` | Finding cloth that would fall off |

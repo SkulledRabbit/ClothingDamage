@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.6.0.0
+## 0.7.0.0
+- Moodles messages can follow all gear, one particular piece, or the most torn piece. Each of those can show its own status at the same time.
+- New `{piece}` placeholder for Moodles messages.
 - One default for all jobs instead of settings for each role. Add a job to give it its own. Role settings you had changed are carried over.
 - "Total health lost" can now go up to 300% of your maximum health for each rip.
 - New **Jitter** setting: makes the health needed for each rip random.
