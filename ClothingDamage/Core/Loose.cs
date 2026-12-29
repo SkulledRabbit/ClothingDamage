@@ -9,7 +9,7 @@ namespace ClothingDamage.Core;
 public sealed class LooseCloth
 {
     // Anything larger is a garment in its own right, not something sewn onto one.
-    private const float OrnamentArea = 0.012f, Reach = 0.025f;
+    private const float OrnamentArea = 0.012f, Reach = 0.015f;
 
     private readonly record struct Triangle(Vector3 A, Vector3 B, Vector3 C)
     {
@@ -17,7 +17,9 @@ public sealed class LooseCloth
         public Vector3 Middle => (A + B + C) / 3;
     }
 
-    private readonly Dictionary<int, List<Vector3>> _restsOn = [];
+    private readonly float[] _area;
+    private readonly HashSet<int> _ornaments = [];
+    private readonly int _main;
 
     /// <summary> Number the separate parts of the uncut clothes, across all of its meshes. </summary>
     public LooseCloth(ClothCutter[] whole)
@@ -26,43 +28,55 @@ public sealed class LooseCloth
         for (var i = 0; i < parts.Count; ++i)
             foreach (var (mesh, t) in parts[i])
                 whole[mesh].Island[t] = i;
+        var tris = parts.Select(p => p.Select(x => Get(whole, x)).ToList()).ToList();
+        _area = tris.Select(Area).ToArray();
+        _main = _area.Length == 0 ? -1 : Array.IndexOf(_area, _area.Max());
 
         // Buckles, buttons and pockets are often separate parts that only touch the cloth. They have to go when it does.
-        var small = parts.Select((p, i) => (Id: i, Tris: p.Select(x => Get(whole, x)).ToList())).Where(p => Area(p.Tris) < OrnamentArea).ToList();
-        if (small.Count == 0 || small.Count == parts.Count)
+        var small = Enumerable.Range(0, parts.Count).Where(i => i != _main && _area[i] < OrnamentArea).ToList();
+        if (small.Count == 0)
             return;
-        var ids = small.Select(s => s.Id).ToHashSet();
-        var rest = Surface(whole, ids);
-        foreach (var (id, tris) in small)
+        var rest = Surface(tris.Where((_, i) => !small.Contains(i)));
+        foreach (var i in small)
         {
-            var points = tris.SelectMany(t => new[] { t.A, t.B, t.C }).Distinct().ToList();
-            var on = points.Select(p => rest.Nearest(p, Reach)).Where(h => h != null).Select(h => h!.Value).ToList();
-            if (on.Count == 0 || on.Count < points.Count / 2)
-                continue;
+            var (share, facing) = Support(tris[i], rest);
             // A bracelet has cloth on the inside all the way round and holds by itself. A buckle is a ring too, but lies on one side.
-            var facing = on.Aggregate(Vector3.Zero, (s, h) => s + h.Normal).Length() / on.Count;
-            if (facing < 0.5f && GoesAround(tris))
-                continue;
-            _restsOn[id] = on.Select(h => h.Point).ToList();
+            if (share >= 0.5f && (facing >= 0.5f || !GoesAround(tris[i])))
+                _ornaments.Add(i);
         }
+    }
+
+    /// <summary> How much of a piece has cloth right beneath it, and whether that cloth all faces the same way. </summary>
+    private static (float Share, float Facing) Support(List<Triangle> tris, Bvh cloth)
+    {
+        var points = tris.SelectMany(t => new[] { t.A, t.B, t.C }).Distinct().ToList();
+        if (points.Count > 300)
+            points = points.Where((_, i) => i % (points.Count / 150) == 0).ToList();
+        var on = 0;
+        var normal = Vector3.Zero;
+        foreach (var p in points)
+        {
+            if (cloth.Nearest(p, Reach) is not { } h)
+                continue;
+            // Cloth that is only nearby, on the other side of a hole, doesn't hold anything.
+            if (h.Distance > 0.003f && MathF.Abs(Vector3.Dot(p - h.Point, h.Normal)) < 0.7f * h.Distance)
+                continue;
+            ++on;
+            normal += h.Normal;
+        }
+        return on == 0 ? (0, 0) : (on / (float)points.Count, normal.Length() / on);
     }
 
     private static Triangle Get(ClothCutter[] all, (int Mesh, int Tri) x) => new(all[x.Mesh].Corner(x.Tri, 0), all[x.Mesh].Corner(x.Tri, 1), all[x.Mesh].Corner(x.Tri, 2));
 
     private static float Area(List<Triangle> tris) => tris.Sum(t => t.Cross.Length()) / 2;
 
-    private static Bvh Surface(ClothCutter[] all, IReadOnlySet<int> without)
+    private static Bvh Surface(IEnumerable<List<Triangle>> pieces)
     {
         List<Vector3> p = [];
-        List<int> t = [];
-        foreach (var c in all)
-            foreach (var x in c.Alive)
-                if (!without.Contains(c.Island[x]))
-                {
-                    t.AddRange([p.Count, p.Count + 1, p.Count + 2]);
-                    p.AddRange([c.Corner(x, 0), c.Corner(x, 1), c.Corner(x, 2)]);
-                }
-        return new Bvh(p, t);
+        foreach (var t in pieces.SelectMany(x => x))
+            p.AddRange([t.A, t.B, t.C]);
+        return new Bvh(p, Enumerable.Range(0, p.Count).ToList());
     }
 
     /// <summary> Triangles grouped by what is still connected. Points in the same place count as connected, also between meshes. </summary>
@@ -119,33 +133,48 @@ public sealed class LooseCloth
     /// <summary> Remove everything that has nothing left to hold it. Returns how many pieces fell off. </summary>
     public int Drop(ClothCutter[] all)
     {
+        List<List<Triangle>> held = [];
+        List<(List<(int Mesh, int Tri)> Piece, List<Triangle> Tris, float Needs)> unsure = [];
         List<List<(int Mesh, int Tri)>> gone = [];
-        // The largest part of what used to be one piece is the garment. Anything cut off it needs a hold of its own.
         foreach (var island in Parts(all).GroupBy(p => all[p[0].Mesh].Island[p[0].Tri]))
         {
-            var pieces = island.ToList();
-            if (pieces.Count == 1)
-                continue;
-            var sized = pieces.Select(p => (Piece: p, Tris: p.Select(x => Get(all, x)).ToList())).OrderByDescending(p => Area(p.Tris)).ToList();
-            gone.AddRange(sized.Skip(1).Where(p => !GoesAround(p.Tris)).Select(p => p.Piece));
+            var id = island.Key;
+            var pieces = island.Select(p => (Piece: p, Tris: p.Select(x => Get(all, x)).ToList())).Select(p => (p.Piece, p.Tris, Area: Area(p.Tris))).OrderByDescending(p => p.Area).ToList();
+            for (var i = 0; i < pieces.Count; ++i)
+            {
+                var (piece, tris, area) = pieces[i];
+                var whole = area > 0.97f * _area[id];
+                // The largest part of the garment itself always stays, and so does anything nobody has cut.
+                if (i == 0 && id == _main || whole && !_ornaments.Contains(id))
+                    held.Add(tris);
+                else if (whole)
+                    unsure.Add((piece, tris, 0.15f));
+                else if (!_ornaments.Contains(id) && GoesAround(tris))
+                    held.Add(tris);
+                else if (i > 0)
+                    gone.Add(piece);
+                // What is left of a strap or plate. Without cloth beneath, only a good part of it can still be hanging on.
+                else if (!_ornaments.Contains(id) && area > 0.5f * _area[id])
+                    held.Add(tris);
+                else
+                    unsure.Add((piece, tris, 0.35f));
+            }
         }
-        Remove(all, gone);
 
-        if (_restsOn.Count == 0)
-            return gone.Count;
-        var left = Surface(all, _restsOn.Keys.ToHashSet());
-        var bare = _restsOn.Where(r => r.Value.Count(p => left.Nearest(p, 0.002f) != null) < 0.15f * r.Value.Count).Select(r => r.Key).ToHashSet();
-        if (bare.Count == 0)
-            return gone.Count;
-        for (var m = 0; m < all.Length; ++m)
-            all[m].Drop(all[m].Alive.Where(t => bare.Contains(all[m].Island[t])).ToList());
-        return gone.Count + bare.Count;
-    }
-
-    private static void Remove(ClothCutter[] all, List<List<(int Mesh, int Tri)>> gone)
-    {
+        // Something can lie on a piece that itself lies on another, such as a buckle on a strap on a shirt.
+        for (var round = 0; round < 3 && unsure.Count > 0 && held.Count > 0; ++round)
+        {
+            var cloth = Surface(held);
+            var fine = unsure.Where(u => Support(u.Tris, cloth).Share >= u.Needs).ToList();
+            if (fine.Count == 0)
+                break;
+            held.AddRange(fine.Select(f => f.Tris));
+            unsure.RemoveAll(fine.Contains);
+        }
+        gone.AddRange(unsure.Select(u => u.Piece));
         foreach (var mesh in gone.SelectMany(g => g).GroupBy(x => x.Mesh))
             all[mesh.Key].Drop(mesh.Select(x => x.Tri).ToList());
+        return gone.Count;
     }
 
     private static readonly Vector3[] Axes = Enumerable.Range(0, 90).Select(i =>

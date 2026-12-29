@@ -53,6 +53,9 @@ public sealed class Destroyer : IDisposable
     private int _generation, _frame, _reloadAll = -1;
     private string _hiding = "";
     private bool _fought, _dead, _wasFighting, _sanctuary = true;
+    // Rips asked for by hand don't have to wait for the pause between updates.
+    private bool _byHand;
+    private int _making;
     private DateTime _calmSince = DateTime.UtcNow, _lastBuild, _changed = DateTime.UtcNow;
 
     public string LastError { get; private set; } = "";
@@ -103,14 +106,19 @@ public sealed class Destroyer : IDisposable
         Array.Clear(_worn);
     }
 
-    public void AddRips(int count, int? slot = null, RipStyle? style = null)
+    public void AddRips(int count, int? slot = null, RipStyle? style = null, bool byHand = false)
     {
         for (var i = 0; i < count && _pending.Count < 100; ++i)
             _pending.Enqueue((slot, style));
+        _byHand |= byHand;
     }
 
     /// <summary> Take some rips back, one random torn piece at a time. </summary>
-    public void Mend(int count) => _heal = Math.Min(100, _heal + count);
+    public void Mend(int count, bool byHand = false)
+    {
+        _heal = Math.Min(100, _heal + count);
+        _byHand |= byHand;
+    }
 
     private void Fail(string where, Exception e)
     {
@@ -126,6 +134,7 @@ public sealed class Destroyer : IDisposable
             if (_job is { IsCompleted: true } done)
             {
                 _job = null;
+                _making = 0;
                 if (done.IsCompletedSuccessfully)
                     done.Result();
                 else if (done.Exception != null)
@@ -153,8 +162,7 @@ public sealed class Destroyer : IDisposable
             }
             _moodles.Tick();
             WatchReload(player.Address);
-            if (_job == null && DateTime.UtcNow - _lastBuild > TimeSpan.FromSeconds(_config.Share ? _config.ShareSeconds : 0.75) && Settled(player.Address))
-                StartJob(player.Address);
+            Next(player.Address);
         }
         catch (Exception e)
         {
@@ -315,9 +323,36 @@ public sealed class Destroyer : IDisposable
         for (var i = 0; i < 5; ++i)
             if (Slots[i].Equipped != Game.Equipped(player, i) || Slots[i] is { File: null, WaitFrames: >= 0 and < 240 })
                 return false;
-        // Don't wait forever for a model that never arrives.
-        return since > TimeSpan.FromSeconds(0.5) && (!Game.Loading(player) || since > TimeSpan.FromSeconds(10));
+        // Don't wait long for a model that never arrives.
+        return since > TimeSpan.FromSeconds(0.5) && (!Game.Loading(player) || since > TimeSpan.FromSeconds(3));
     }
+
+    public int Pending => _pending.Count + _making;
+
+    /// <summary> What is happening with rips that aren't visible yet, or why they have to wait. </summary>
+    public string Progress { get; private set; } = "";
+
+    private double Pause => _config.Share && !_byHand ? _config.ShareSeconds : 0.75;
+
+    /// <summary> Work on the next rips if nothing stands in the way. </summary>
+    private void Next(nint player)
+    {
+        var asked = _pending.Count > 0 || _heal > 0;
+        var left = Pause - (DateTime.UtcNow - _lastBuild).TotalSeconds;
+        if (_job != null)
+            Progress = "Tearing cloth";
+        else if (left > 0)
+            Progress = !asked ? Appearing : _config.Share && !_byHand ? $"Next update in {Math.Ceiling(left):0} s" : "Almost there";
+        else if (!Settled(player))
+            Progress = asked ? "Waiting for your clothes to finish loading" : "";
+        else
+        {
+            Progress = Appearing;
+            StartJob(player);
+        }
+    }
+
+    private string Appearing => Slots.Any(s => s is { File: not null, WaitFrames: >= 0 }) ? "Waiting for the game to show it" : "";
 
     private bool Usable(nint player, int i)
     {
@@ -374,6 +409,7 @@ public sealed class Destroyer : IDisposable
                     For(i).Target = want;
             }
 
+        _byHand = false;
         while (_pending.TryDequeue(out var wanted))
         {
             var i = Pick(Enumerable.Range(0, 5).Where(k => (wanted.Slot is { } w ? w == k : _config.Slots[k]) && !Slots[k].Destroyed && Usable(player, k)));
@@ -392,6 +428,7 @@ public sealed class Destroyer : IDisposable
             return;
 
         _lastBuild = DateTime.UtcNow;
+        _making = plan.Values.Sum(w => w.Add.Count);
         var generation = _generation;
         var destroyedAt = _config.DestroyedAtPercent / 100f;
         var release = _config.SpringBack;
@@ -599,7 +636,7 @@ public sealed class Destroyer : IDisposable
         var lines = new List<string>
         {
             $"Clothing Damage {typeof(Destroyer).Assembly.GetName().Version}, Penumbra API {_game.PenumbraVersion()?.ToString() ?? "not found"}, Glamourer {(_game.GlamourerLoaded ? "loaded" : "not loaded")}, Moodles {(!_config.UseMoodles ? "off" : _moodles.Problem.Length > 0 ? _moodles.Problem : "on")}",
-            $"Job {CurrentJobName} ({CurrentRole}), {Profile.Mode}, race c{_race:D4}, pending {_pending.Count}, saved up {Batch.Waiting}, busy {_job != null}, sanctuary {_sanctuary}, last error: {(LastError.Length > 0 ? LastError : "none")}",
+            $"Job {CurrentJobName} ({CurrentRole}), {Profile.Mode}, race c{_race:D4}, pending {_pending.Count}, saved up {Batch.Waiting}, busy {_job != null}, {(Progress.Length > 0 ? Progress.ToLowerInvariant() : "nothing to wait for")}, sanctuary {_sanctuary}, last error: {(LastError.Length > 0 ? LastError : "none")}",
         };
         lines.Add($"Sharing {(!_config.Share ? "off" : Store.Problem.Length > 0 ? $"failed: {Store.Problem}" : "on")}, sync plugins: {(_game.SyncPlugins is { Length: > 0 } n ? n : "none found")}, torn files: {string.Join(", ", Slots.Where(s => s.File != null).Select(s => $"{Path.GetFileName(s.File)} {(File.Exists(s.File) ? $"{new FileInfo(s.File!).Length / 1024} KB" : "missing")}"))}");
         for (var i = 0; i < 5; ++i)

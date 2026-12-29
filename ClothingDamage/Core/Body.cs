@@ -7,6 +7,9 @@ public sealed class Body
 {
     private const float Gap = 0.003f, FadeIn = 0.025f;
     private static readonly HashSet<string> WaistBones = ["n_hara", "j_kosi", "j_sebo_a", "j_asi_a_l", "j_asi_a_r"];
+    // Parts of limbs and neck that the game hides when gloves, boots or a collar bring their own. The other model is made
+    // to fit the bare body exactly, so the skin has to stay as it is where one of these starts.
+    private static readonly HashSet<string> Swapped = ["atr_ude", "atr_hij", "atr_arm", "atr_nek", "atr_inr", "atr_hiz", "atr_sne", "atr_leg", "atr_lpd", "atr_kod"];
     private static readonly Vector3[] Fan = MakeFan();
 
     private readonly List<Mesh> _meshes;
@@ -45,8 +48,10 @@ public sealed class Body
         Dictionary<(int, int, int), int> index = [];
         List<Vector3> pts = [];
         List<bool> waist = [];
+        List<string> part = [];
         foreach (var m in body)
         {
+            var names = m.Subs.Select(s => string.Join(",", s.Attributes.Where(Swapped.Contains).Order())).ToList();
             var map = new int[m.Count];
             for (var v = 0; v < m.Count; ++v)
             {
@@ -63,20 +68,26 @@ public sealed class Body
             for (var t = 0; t < m.TriCount; ++t)
             {
                 int a = map[m.Tris[3 * t]], b = map[m.Tris[3 * t + 1]], c = map[m.Tris[3 * t + 2]];
-                if (a != b && b != c && a != c)
-                    _tri.AddRange(sign > 0 ? [a, b, c] : [a, c, b]);
+                if (a == b || b == c || a == c)
+                    continue;
+                _tri.AddRange(sign > 0 ? [a, b, c] : [a, c, b]);
+                part.Add(names.ElementAtOrDefault(m.TriSub[t]) ?? "");
             }
         }
         _rest = [..pts];
         _waist = [..waist];
         var n = _rest.Length;
         Dictionary<(int, int), int> uses = [];
+        Dictionary<(int, int), string> side = [];
+        HashSet<(int A, int B)> seams = [];
         for (var t = 0; t < _tri.Count; t += 3)
             for (var k = 0; k < 3; ++k)
             {
                 int a = _tri[t + k], b = _tri[t + (k + 1) % 3];
                 var e = a < b ? (a, b) : (b, a);
                 uses[e] = uses.GetValueOrDefault(e) + 1;
+                if (!side.TryAdd(e, part[t / 3]) && side[e] != part[t / 3])
+                    seams.Add(e);
             }
         _near = Enumerable.Range(0, n).Select(_ => new List<int>(6)).ToArray();
         foreach (var ((a, b), _) in uses)
@@ -94,6 +105,8 @@ public sealed class Body
         foreach (var ((a, b), c) in uses)
             if (c == 1)
                 isFixed[a] = isFixed[b] = true;
+        foreach (var (a, b) in seams)
+            isFixed[a] = isFixed[b] = true;
         var grid = new PointGrid(Enumerable.Range(0, n).Where(i => isFixed[i]).Select(i => _rest[i]), FadeIn);
         var free = new float[n];
         for (var i = 0; i < n; ++i)

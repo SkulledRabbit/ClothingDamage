@@ -123,8 +123,9 @@ Each rip is stored as a few points with a width, not as a changed model. That ma
 **Remove loose cloth** decides what falls off after each rip:
 
 - Everything that is still connected counts as one piece, even where two meshes of a model only touch at a seam.
-- Of each part that has been cut into several pieces, the largest always stays.
-- The others stay only if they go about three quarters of the way around something. That is how a sleeve or trouser leg that was cut through keeps its lower half, while a patch in the middle of four cuts is removed.
+- The largest piece of the garment itself always stays.
+- Other pieces stay if they go about three quarters of the way around something. That is how a sleeve or trouser leg that was cut through keeps its lower half, while a patch in the middle of four cuts is removed.
+- What is left of a separate part, such as a strap or a plate, stays if more than half of it remains or if there is still cloth right beneath it. A last scrap of strap on bare skin is removed.
 - Small separate parts, such as buckles and buttons, go when nearly all of the cloth beneath them is gone.
 
 New vertices take on blended positions, texture coordinates, colours and bone weights from their neighbours, so the torn cloth moves and looks like the original.
@@ -133,7 +134,7 @@ New vertices take on blended positions, texture coordinates, colours and bone we
 
 Clothes in this game are often smaller than the body beneath them, which would make skin poke through.
 
-- **Squeeze:** skin that would stick out is moved inwards until it sits 3 mm under the innermost layer of cloth, then smoothed. Skin the outfit already showed never moves, and neither do the open edges where two body parts meet, such as wrists and neck.
+- **Squeeze:** skin that would stick out is moved inwards until it sits 3 mm under the innermost layer of cloth, then smoothed. Skin the outfit already showed never moves, and neither do the open edges where two body parts meet, such as wrists and neck. The same goes for the joints at elbows, knees and shins, because the game hides the body's own forearm or shin when gloves or boots bring theirs, and the two have to meet exactly.
 - **Movement:** skin close beneath cloth takes on the bone weights of that cloth, so both move together. Without this, the bust setting, body scaling or movement would push it through.
 - **Springing back:** where the cloth over squeezed skin is torn away, the skin returns to its natural shape. Cloth that is still there, such as a strap, keeps holding it, and skin coming out of a hole can't hang in front of the cloth beside it. **Body springs back** sets how easily it lets go.
 - **Hidden skin** is removed. For each point, 17 lines are sent outwards. If cloth blocks all of them, nobody can see that skin.
@@ -167,7 +168,7 @@ Rips are always applied to the untouched original, so a healed piece looks exact
 This plugin sends nothing over the internet itself. Lightless Sync and Sundouleia share files they find in Penumbra's mod folder, so the torn models are kept there, in a folder called `ClothingDamage Files`. Penumbra may list it as **Clothing Damage (torn gear)**. There is nothing in it to enable.
 
 - Players see it if you're paired with them in one of those plugins. They don't need this one.
-- Every update uploads the changed pieces again, so there are at least 3 seconds between updates. You can change that in **Other players**, or turn sharing off.
+- Every update uploads the changed pieces again, so there are at least 3 seconds between updates. You can change that in **Other players**, or turn sharing off. Rips you add by hand don't wait for this.
 - Files are deleted once they've been unused for a few minutes, or when the plugin next starts. File names tell game clients apart, so running two characters on one PC is fine.
 
 ### 12. Moodles

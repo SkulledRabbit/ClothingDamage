@@ -120,7 +120,7 @@ public sealed class SettingsWindow : Window
         {
             var s = _destroyer.Slots[i];
             if (ImGui.Button($"Rip##{i}"))
-                _destroyer.AddRips(1, i);
+                _destroyer.AddRips(1, i, byHand: true);
             ImGui.SameLine();
             ImGui.ProgressBar(s.Destroyed ? 0 : s.Remaining, new Vector2(160, 0), s.Destroyed ? "destroyed" : $"{s.Remaining:P0}");
             ImGui.SameLine();
@@ -133,13 +133,13 @@ public sealed class SettingsWindow : Window
         }
         ImGui.Separator();
         if (ImGui.Button("Random rip"))
-            _destroyer.AddRips(1);
+            _destroyer.AddRips(1, byHand: true);
         ImGui.SameLine();
         if (ImGui.Button("Claw marks"))
-            _destroyer.AddRips(1, null, RipStyle.Claw);
+            _destroyer.AddRips(1, null, RipStyle.Claw, true);
         ImGui.SameLine();
         if (ImGui.Button("Mend one rip"))
-            _destroyer.Mend(1);
+            _destroyer.Mend(1, true);
         ImGui.SameLine();
         if (ImGui.Button("Repair everything"))
             _destroyer.Repair();
@@ -148,6 +148,9 @@ public sealed class SettingsWindow : Window
             ImGui.SetClipboardText(_destroyer.Report());
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("Technical details to paste when something looks wrong");
+        // Always takes up its line, so the window doesn't jump.
+        var (count, doing) = (_destroyer.Pending, _destroyer.Progress);
+        ImGui.TextUnformatted(count > 0 ? $"Pending: {count} {(count == 1 ? "rip" : "rips")}{(doing.Length > 0 ? $". {doing}..." : "")}" : doing.Length > 0 ? $"{doing}..." : "Nothing pending");
         if (_destroyer.LastError.Length > 0)
         {
             ImGui.PushTextWrapPos();

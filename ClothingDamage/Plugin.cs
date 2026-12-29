@@ -51,7 +51,7 @@ public sealed class Plugin : IDalamudPlugin
             case "rip" or "claw" or "hole" or "slash":
                 var slot = Array.FindIndex(Game.SlotNames, n => a.Contains(n.ToLowerInvariant()));
                 var count = a.Select(x => int.TryParse(x, out var n) ? n : 0).Max();
-                _destroyer.AddRips(Math.Clamp(count, 1, 20), slot >= 0 ? slot : null, a[0] switch { "claw" => RipStyle.Claw, "hole" => RipStyle.Hole, "slash" => RipStyle.Slash, _ => null });
+                _destroyer.AddRips(Math.Clamp(count, 1, 20), slot >= 0 ? slot : null, a[0] switch { "claw" => RipStyle.Claw, "hole" => RipStyle.Hole, "slash" => RipStyle.Slash, _ => null }, true);
                 break;
             case "repair":
                 _destroyer.Repair();
