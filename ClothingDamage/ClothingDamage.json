@@ -4,7 +4,7 @@
   "InternalName": "ClothingDamage",
   "AssemblyVersion": "0.8.0.0",
   "Punchline": "Your clothes tear as you take damage, showing your own modded body underneath.",
-  "Description": "Adds random holes, slashes and claw marks to your character's gear as you lose health or durability, showing whichever body you have installed underneath, until the gear is destroyed. Needs Penumbra. Players paired with you in Lightless Sync or Sundouleia can see it too.",
+  "Description": "Adds random holes, slashes and claw marks to your character's gear as you lose health or durability, showing whichever body you have installed underneath, until the gear is destroyed. Torn gloves and boots show the sleeves and trousers inside them. Can be set for everyone, for roles and for single jobs. Needs Penumbra. Players paired with you in Lightless Sync or Sundouleia can see it too.",
   "ApplicableVersion": "any",
   "DalamudApiLevel": 15,
   "Tags": ["appearance", "gear", "penumbra"]

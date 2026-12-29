@@ -55,6 +55,14 @@ Optional:
 
 Slots are `head`, `body`, `hands`, `legs` and `feet`. Up to 20 rips can be added at once.
 
+| Tab | What's in it |
+|---|---|
+| **Status** | How torn each piece is, buttons to rip and repair, and at the bottom how many rips are pending and what they're waiting for |
+| **Damage** | When rips happen: the default for everyone, and roles or jobs with their own settings |
+| **Gear and repair** | Which gear can be torn, kinds of rips, loose cloth, when a piece is destroyed, and what repairs it |
+| **Other players** | Sharing through sync plugins |
+| **Moodles** | Statuses that follow the damage |
+
 ## How it works
 
 ```mermaid
@@ -163,7 +171,7 @@ Each set of gear also has rules about what it hides, such as a helmet hiding you
 
 The torn model is saved to a file, and Penumbra is told to use it through a **temporary mod**. That's a feature of Penumbra for other plugins. It isn't saved, doesn't change your mod settings, and is gone when the plugin or the game closes.
 
-Then only the torn gear slot is loaded again. The old model stays visible until the new one is ready, so your character doesn't blink. If the game doesn't show the new model after about 240 frames, a full redraw is used, but never in combat.
+Then only the torn gear slot is loaded again. All of your gear is loaded again when the rules for what it hides change, such as when a piece is destroyed or gloves are torn for the first time. The old model stays visible until the new one is ready, so your character doesn't blink. If the game doesn't show the new model after about 240 frames, a full redraw is used, but never in combat.
 
 Cutting and fitting run in the background to keep the game smooth.
 
@@ -201,7 +209,7 @@ Moodles tells statuses apart by an ID and replaces one that has the same ID, so 
 
 | Reads | Writes |
 |---|---|
-| Your character's health, job, worn gear and item durability | Torn models in Penumbra's mod folder, or in its own settings folder with sharing off |
+| Your character's health, job, race, skeleton, worn gear and item durability | Torn models in Penumbra's mod folder, or in its own settings folder with sharing off |
 | Whether you're in combat, PvP or a sanctuary | Its settings |
 | Gear and body model files | Temporary Penumbra changes, and Moodles statuses if enabled |
 
@@ -259,7 +267,8 @@ On other systems, add `-p:DalamudLibPath=/path/to/dalamud/` with the slash at th
 
 - Code and documentation written by **Claude** (Anthropic).
 - [Dalamud](https://github.com/goatcorp/Dalamud), [FFXIVClientStructs](https://github.com/aers/FFXIVClientStructs) and [Lumina](https://github.com/NotAdam/Lumina), which it is built on.
-- [Penumbra](https://github.com/xivdev/Penumbra), which makes changing models possible. Its source was used to learn the format for gear rules and to check the models this plugin writes.
+- [Penumbra](https://github.com/xivdev/Penumbra), which makes changing models possible. Its source was used to learn the formats for gear rules and race shapes, and to check the models this plugin writes.
+- [Meddle](https://github.com/PassiveModding/Meddle), whose source was used to learn how race shapes apply to extra bones.
 
 Licensed under the [GNU AGPL v3](LICENSE). This project isn't affiliated with Square Enix, Anthropic, or the plugins named here.
 
