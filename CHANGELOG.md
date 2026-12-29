@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.8.2.0
+- Fixed: on outfits with a lining or several layers, an inner layer came through the outer one in blocky patches around rips.
+
 ## 0.8.1.0
 - "When I enter a sanctuary" is now two settings: one for towns and one for outposts in the field. If it was on, both are on.
 

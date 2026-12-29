@@ -103,7 +103,8 @@ public sealed class Bvh
         return ret;
     }
 
-    public Hit? Cast(Vector3 o, Vector3 d, float max = 1e9f)
+    /// <param name="facing"> +1 to find only surfaces that face the way the ray goes, -1 for only those that face it, 0 for all. </param>
+    public Hit? Cast(Vector3 o, Vector3 d, float max = 1e9f, int facing = 0)
     {
         if (_nodes.Count == 0)
             return null;
@@ -129,6 +130,8 @@ public sealed class Bvh
             for (var i = n.First; i < n.First + n.Count; ++i)
             {
                 var t = _order[i];
+                if (facing != 0 && Vector3.Dot(_n[t], d) * facing < 0.3f)
+                    continue;
                 Vector3 v = _p[_t[3 * t]], e1 = _p[_t[3 * t + 1]] - v, e2 = _p[_t[3 * t + 2]] - v, q = Vector3.Cross(d, e2);
                 var det = Vector3.Dot(e1, q);
                 if (MathF.Abs(det) < 1e-14f)

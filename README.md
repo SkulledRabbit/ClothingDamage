@@ -128,7 +128,7 @@ Each rip is stored as a few points with a width, not as a changed model. That ma
 3. The remaining edges are split exactly where the rip's edge crosses them, and every triangle inside is removed.
 4. Tiny scraps that are no longer attached to anything are removed.
 5. Larger pieces that were cut free on every side fall off too, as explained below.
-6. The cloth around the cut gets an inside surface and a thin rim, so it looks like fabric and not like paper seen from one side.
+6. The cloth around the cut gets an inside surface and a thin rim, so it looks like fabric and not like paper seen from one side. Where an outfit already has its own lining, that is used instead, and nothing is placed where it would come through another layer.
 
 **Remove loose cloth** decides what falls off after each rip:
 

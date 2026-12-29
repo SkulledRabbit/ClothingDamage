@@ -439,7 +439,7 @@ public sealed partial class Garment
                 c.Compact();
                 try
                 {
-                    c.Finish(_settings.LiningWidth * width, _settings.Thickness);
+                    c.Finish(_settings.LiningWidth * width, _settings.Thickness, _left);
                     result[i] = c.Mesh;
                     break;
                 }

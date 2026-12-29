@@ -92,6 +92,8 @@ public sealed class ClothCutter
     private readonly HashSet<ulong> _torn = new(EdgeHash.Instance);
     private readonly HashSet<int> _dead = [];
     private readonly float _sign;
+    // Cloth with a lining this close needs no other inside.
+    private const float LiningGap = 0.004f;
 
     /// <summary> Which part of the uncut clothes each triangle came from. </summary>
     public List<int> Island { get; }
@@ -385,8 +387,23 @@ public sealed class ClothCutter
         return area;
     }
 
+    /// <summary>
+    /// How far behind this cloth the next layer lies, and whether that one faces the other way. Two such layers back to back are
+    /// the outside and the sewn-in lining of the same cloth, so they already are each other's inside.
+    /// </summary>
+    private static (float Room, bool Backed) Behind(Bvh cloth, Vector3 p, Vector3 normal, float most)
+    {
+        // Layers made of large triangles can cut a little into each other, so look from slightly in front.
+        // Those that face the same way start behind it instead, or this layer would find itself.
+        const float slack = 5e-4f, self = 5e-5f;
+        var back = cloth.Cast(p + normal * slack, -normal, most + slack, 1) is { } b ? MathF.Max(0, b.Distance - slack) : float.MaxValue;
+        var same = cloth.Cast(p - normal * self, -normal, most, -1) is { } s ? s.Distance + self : float.MaxValue;
+        return back <= same ? (back, back < float.MaxValue) : (same, false);
+    }
+
     /// <summary> Give cuts an inside and a thin rim, then hand the finished mesh back. </summary>
-    public void Finish(float width, float thickness)
+    /// <param name="cloth"> All layers of the piece as they are now. The inside must not come out through any of them. </param>
+    public void Finish(float width, float thickness, Bvh cloth)
     {
         _m.Limit = ushort.MaxValue;
         var rim = _torn.Where(e => _edges.TryGetValue(e, out var l) && l.Count == 1).ToList();
@@ -395,24 +412,37 @@ public sealed class ClothCutter
             var verts = rim.SelectMany(e => new[] { (int)(e >> 32), (int)(uint)e }).ToHashSet();
             var grid = new PointGrid(verts.Select(v => _pos[v]), width);
             var band = Alive.Where(t => Enumerable.Range(0, 3).Any(i => _m.Tris[3 * t + i] is var v && (verts.Contains(v) || grid.Distance(_pos[v]) <= width))).ToList();
-            Dictionary<(int, int, int), Vector3> dir = [];
+            Dictionary<(int, int, int), List<Vector3>> dir = [];
             foreach (var v in band.SelectMany(t => new[] { _m.Tris[3 * t], _m.Tris[3 * t + 1], _m.Tris[3 * t + 2] }).Distinct())
-                dir[Weld.Key(_pos[v])] = dir.GetValueOrDefault(Weld.Key(_pos[v])) + _m.Normal(v);
+            {
+                if (!dir.TryGetValue(Weld.Key(_pos[v]), out var l))
+                    dir[Weld.Key(_pos[v])] = l = [];
+                l.Add(_m.Normal(v));
+            }
             Dictionary<int, int> twin = [];
             int Twin(int v)
             {
                 if (twin.TryGetValue(v, out var n))
                     return n;
                 n = _m.Copy(v);
-                var d = dir[Weld.Key(_pos[v])];
-                var p = _pos[v] - (d.LengthSquared() > 1e-8f ? Vector3.Normalize(d) : _m.Normal(v)) * thickness;
+                // The lining of a hem can share its points with the outside, but goes the other way.
+                var own = _m.Normal(v);
+                var d = dir[Weld.Key(_pos[v])].Where(x => Vector3.Dot(x, own) > -0.5f).Aggregate(Vector3.Zero, (a, x) => a + x);
+                d = d.LengthSquared() > 1e-8f ? Vector3.Normalize(d) : own;
+                var p = _pos[v] - d * MathF.Min(thickness, Behind(cloth, _pos[v], d, thickness * 3).Room * 0.4f);
                 _m.SetPosition(n, p);
                 _m.Flip(n);
                 _pos.Add(p);
                 return twin[v] = n;
             }
             foreach (var t in band)
+            {
+                Vector3 a = Corner(t, 0), b = Corner(t, 1), c = Corner(t, 2);
+                var normal = Vector3.Cross(b - a, c - a) * _sign;
+                if (normal.LengthSquared() > 1e-20f && Behind(cloth, (a + b + c) / 3, Vector3.Normalize(normal), LiningGap).Backed)
+                    continue;
                 _m.AddTri(Twin(_m.Tris[3 * t]), Twin(_m.Tris[3 * t + 2]), Twin(_m.Tris[3 * t + 1]), _m.TriSub[t]);
+            }
             foreach (var e in rim)
             {
                 var t = _edges[e][0];
