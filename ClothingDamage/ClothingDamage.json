@@ -2,7 +2,7 @@
   "Author": "Clothing Damage",
   "Name": "Clothing Damage",
   "InternalName": "ClothingDamage",
-  "AssemblyVersion": "0.5.0.0",
+  "AssemblyVersion": "0.5.1.0",
   "Punchline": "Your clothes tear as you take damage, showing your own modded body underneath.",
   "Description": "Adds random holes, slashes and claw marks to your character's gear as you lose health or durability, showing whichever body you have installed underneath, until the gear is destroyed. Needs Penumbra. Players paired with you in Lightless Sync or Sundouleia can see it too.",
   "ApplicableVersion": "any",

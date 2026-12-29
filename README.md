@@ -125,8 +125,8 @@ New vertices take on blended positions, texture coordinates, colours and bone we
 Clothes in this game are often smaller than the body beneath them, which would make skin poke through.
 
 - **Squeeze:** skin that would stick out is moved inwards until it sits 3 mm under the innermost layer of cloth, then smoothed. Skin the outfit already showed never moves, and neither do the open edges where two body parts meet, such as wrists and neck.
-- **Movement:** squeezed skin partly takes on the bone weights of the cloth above it, so both move together.
-- **Springing back:** where the cloth over squeezed skin is torn away, the skin returns to its natural shape. Cloth that is still there, such as a strap, keeps holding it. **Body springs back** sets how easily it lets go.
+- **Movement:** skin close beneath cloth takes on the bone weights of that cloth, so both move together. Without this, the bust setting, body scaling or movement would push it through.
+- **Springing back:** where the cloth over squeezed skin is torn away, the skin returns to its natural shape. Cloth that is still there, such as a strap, keeps holding it, and skin coming out of a hole can't hang in front of the cloth beside it. **Body springs back** sets how easily it lets go.
 - **Hidden skin** is removed. For each point, 17 lines are sent outwards. If cloth blocks all of them, nobody can see that skin.
 
 ### 7. Staying within the game's limits
