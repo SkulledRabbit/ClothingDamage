@@ -49,7 +49,11 @@ public sealed partial class Garment
     public float Squeeze => _body?.LargestSqueeze ?? 0;
     public bool HasCloth => _cloth.Count > 0;
 
-    public Garment(byte[] gear, IEnumerable<BodySource> bodies, bool isTop, TearSettings settings)
+    public static bool IsSkin(Mesh m) => Skin().IsMatch(m.Material);
+
+    /// <param name="over"> Torn gloves or boots worn over this piece. </param>
+    /// <param name="limbsElsewhere"> For those gloves or boots: the piece beneath them shows the limb, so they must not. </param>
+    public Garment(byte[] gear, IEnumerable<BodySource> bodies, bool isTop, TearSettings settings, OverGear? over = null, bool limbsElsewhere = false)
     {
         _settings = settings;
         _gear = Mdl.Read(gear);
@@ -58,6 +62,24 @@ public sealed partial class Garment
         _cloth = _gear.Meshes.Where(m => !Skin().IsMatch(m.Material)).ToList();
         var ownSkin = _gear.Meshes.Except(_cloth).ToList();
         _sign = Winding(_gear.Meshes);
+
+        // The first skin material is the body itself. Extras such as piercings would push past the game's material limit.
+        List<(List<Mesh> Meshes, IReadOnlySet<string>? Hidden)> bare = [];
+        var sign = _sign;
+        foreach (var (data, hidden, reshape) in bodies)
+        {
+            var b = Mdl.Read(data);
+            foreach (var m in b.Meshes)
+            {
+                m.PromotePositions();
+                reshape?.Apply(m);
+            }
+            sign = Winding(b.Meshes);
+            if (b.Meshes.Where(IsSkin).GroupBy(m => m.Material).MaxBy(g => g.Sum(m => m.Count)) is { } main)
+                bare.Add(([..main], hidden));
+        }
+        if (over != null)
+            TuckIn(over, bare.Where(b => b.Hidden == null).SelectMany(b => b.Meshes).ToList(), sign);
 
         List<Vector3> p = [];
         List<int> t = [];
@@ -70,39 +92,53 @@ public sealed partial class Garment
                 owner.Add((m, i));
         }
         _left = new Bvh(p, t);
-        var bare = ownSkin.Count > 0 ? Surface(ownSkin, _sign) : null;
+        var own = ownSkin.Count > 0 ? Surface(ownSkin, _sign) : null;
 
-        // The first skin material is the body itself. Extras such as piercings would push past the game's material limit.
-        List<Mesh> skin = [];
-        var sign = _sign;
-        foreach (var (data, hidden, reshape) in bodies)
-        {
-            var b = Mdl.Read(data);
-            foreach (var m in b.Meshes)
-            {
-                m.PromotePositions();
-                reshape?.Apply(m);
-            }
-            sign = Winding(b.Meshes);
-            var main = b.Meshes.Where(m => Skin().IsMatch(m.Material)).GroupBy(m => m.Material).MaxBy(g => g.Sum(m => m.Count));
-            if (main == null)
-                continue;
+        List<Mesh> skin = [], elsewhere = [];
+        foreach (var (meshes, hidden) in bare)
             if (hidden == null)
-                skin.AddRange(main);
+                skin.AddRange(meshes);
             else
-                skin.AddRange(main.Where(m => TakeHidden(m, hidden, bare)));
-        }
+                (limbsElsewhere ? elsewhere : skin).AddRange(meshes.Where(m => TakeHidden(m, hidden, own)));
         _keptSkin = ownSkin;
         _joints = Joint.Find(skin);
         if (skin.Count == 0 || !HasCloth)
             return;
 
         // Skin the body model doesn't have, such as the legs of a dress, stays as the gear made it.
-        var surface = Surface(skin, sign);
+        var surface = Surface(skin.Concat(elsewhere), sign);
         foreach (var m in ownSkin)
             m.Filter(x => Enumerable.Range(0, 3).All(k => surface.Nearest(m.Position(m.Tris[3 * x + k]), 0.025f) == null));
         _keptSkin = ownSkin.Where(m => m.TriCount > 0).ToList();
-        _body = new Body(skin, sign, _left, bare, isTop, settings.FitReach, (tri, at) => ClothWeights(owner[tri], at));
+        _body = new Body(skin, sign, _left, own, isTop, settings.FitReach, (tri, at) => ClothWeights(owner[tri], at));
+    }
+
+    private void TuckIn(OverGear over, List<Mesh> skin, float skinSign)
+    {
+        var gear = Mdl.Read(over.Data);
+        foreach (var m in gear.Meshes)
+        {
+            m.PromotePositions();
+            over.Reshape?.Apply(m);
+        }
+        var sign = Winding(gear.Meshes);
+        List<Vector3> p = [];
+        List<int> t = [];
+        List<(Mesh Mesh, int Triangle)> owner = [];
+        foreach (var m in gear.Meshes.Where(m => !IsSkin(m)))
+        {
+            new ClothCutter(m, sign).Collect(p, t);
+            owner.AddRange(Enumerable.Range(0, m.TriCount).Select(x => (m, x)));
+        }
+        if (skin.Count == 0 || t.Count == 0)
+            return;
+        var surface = new Bvh(p, t);
+        var limb = Surface(skin, skinSign);
+        var sleeve = Surface(_cloth, _sign);
+        List<(string, float)> Weights(int tri, Vector3 at) => ClothWeights(owner[tri], at);
+        Tuck.Under(_cloth, surface, limb, sleeve, false, Weights);
+        // The bare arm joins the hand in the gloves, so its ends stay in place.
+        Tuck.Under(skin, surface, limb, sleeve, true, Weights);
     }
 
     private static List<(string, float)> ClothWeights((Mesh Mesh, int Triangle) o, Vector3 at)

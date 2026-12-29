@@ -456,7 +456,7 @@ public sealed class Body
         return ret;
     }
 
-    private static void BlendWeights(Mesh m, int v, List<(string Bone, float Weight)> cloth, float s)
+    internal static void BlendWeights(Mesh m, int v, List<(string Bone, float Weight)> cloth, float s)
     {
         List<(int Bone, float Weight)> add = [];
         foreach (var (name, w) in cloth)

@@ -23,7 +23,15 @@ public sealed class Destroyer : IDisposable
         public string Reload = "";
         // Counts up while waiting for the game to show File, or the original when File is null.
         public int WaitFrames = -1;
+        // Gear in the slot this one is fitted together with, or 0. See Partners.
+        public uint TuckedWith;
+        // Whether this top or these trousers have cloth where gloves or boots go. Null until someone looked.
+        public bool? HasLimbs;
     }
+
+    // Torn gloves show the sleeves inside them, and torn boots the trouser legs. For that the piece beneath is tucked in
+    // under them, and the gloves or boots leave the arm or leg to it.
+    private static readonly (int Under, int Over)[] Partners = [(1, 2), (3, 4)];
 
     private static readonly int[] Weight = [1, 4, 1, 3, 1];
 
@@ -44,6 +52,8 @@ public sealed class Destroyer : IDisposable
     public readonly RipBatch Batch = new();
     // Taking torn gear off doesn't mend it.
     private readonly Dictionary<(int Slot, uint Equipped, ushort Race), Slot> _wardrobe = [];
+    // Pairs that couldn't be fitted together, so that it isn't tried over and over.
+    private readonly HashSet<(uint, uint)> _apart = [];
     private readonly Queue<(int? Slot, RipStyle? Style)> _pending = [];      // null means random
     private readonly (uint Item, float Durability)?[] _worn = new (uint, float)?[5];
     private int _heal;
@@ -299,6 +309,8 @@ public sealed class Destroyer : IDisposable
                 rules.Add((set, i, EquipParameters.Gone(i)));
             else if (i == 0)
                 rules.Add((set, i, EquipParameters.TornHelmet(_game.Rules(set), _config.FlatHair)));
+            else if (Together(i))
+                rules.Add((set, i, EquipParameters.ShowLimbs(i, _game.Rules(set))));
         }
         if (torn.Count > 0)
             _game.Apply(torn.GroupBy(i => Slots[i].Source!.GamePath).ToDictionary(g => g.Key, g => Slots[g.First()].File!), rules);
@@ -311,13 +323,31 @@ public sealed class Destroyer : IDisposable
         _hiding = hiding;
     }
 
+    /// <summary> Whether these gloves or boots and the piece beneath are both on, and made to show together. </summary>
+    private bool Together(int over)
+        => Partners.FirstOrDefault(p => p.Over == over) is { Over: > 0 } p
+         && Slots[over] is { File: not null } o && o.TuckedWith == Slots[p.Under].Equipped && Slots[p.Under] is { File: not null } u && u.TuckedWith == o.Equipped;
+
+    private bool HidesLimbs(int over) => EquipParameters.HidesLimbs(over, _game.Rules((ushort)(Slots[over].Equipped & 0xFFFF)));
+
+    /// <summary> Whether a pair has to be made again because one of them was torn, destroyed, repaired or changed. </summary>
+    private bool OutOfStep((int Under, int Over) p, nint player)
+    {
+        Slot u = Slots[p.Under], o = Slots[p.Over];
+        if (_apart.Contains((u.Equipped, o.Equipped)))
+            return false;
+        var torn = o is { File: not null, Destroyed: false, Source: not null } && u is { Destroyed: false, HasLimbs: not false } && HidesLimbs(p.Over)
+         && Usable(player, p.Under);
+        return torn ? !Together(p.Over) : u.TuckedWith != 0 || o.TuckedWith != 0;
+    }
+
     /// <summary>
     /// While clothes are being changed, the game and Penumbra can still report the old model for the new gear.
     /// Rips wait until everything worn has been on screen for a moment.
     /// </summary>
     private bool Settled(nint player)
     {
-        if (_pending.Count == 0 && _heal == 0 && !FollowsItems)
+        if (_pending.Count == 0 && _heal == 0 && !FollowsItems && !Partners.Any(p => OutOfStep(p, player)))
             return true;
         var since = DateTime.UtcNow - _changed;
         for (var i = 0; i < 5; ++i)
@@ -389,6 +419,11 @@ public sealed class Destroyer : IDisposable
         public readonly List<RipStyle?> Add = [];
         public int Heal;
         public int? Target;
+        // The gear to fit this together with, if any.
+        public Slot? Partner;
+        // An earlier try in the same go, whose rips are kept.
+        public Result? Before;
+        public bool OnlyRefit => Add.Count == 0 && Heal == 0 && Target == null;
     }
 
     private void StartJob(nint player)
@@ -424,7 +459,10 @@ public sealed class Destroyer : IDisposable
             ++For(i).Heal;
         }
         _heal = 0;
-        if (plan.Count == 0)
+        // Look at the pieces beneath gloves and boots here, because it can't be done in the background.
+        var pairs = Partners.Where(p => (plan.ContainsKey(p.Under) || plan.ContainsKey(p.Over) || OutOfStep(p, player)) && Slots[p.Under].Equipped != 0)
+            .Select(p => (p.Under, p.Over, Possible: Slots[p.Over].Source != null && !_apart.Contains((Slots[p.Under].Equipped, Slots[p.Over].Equipped)) && HidesLimbs(p.Over) && Slots[p.Under].HasLimbs != false && Usable(player, p.Under))).ToList();
+        if (plan.Count == 0 && !pairs.Any(p => OutOfStep((p.Under, p.Over), player)))
             return;
 
         _lastBuild = DateTime.UtcNow;
@@ -435,14 +473,56 @@ public sealed class Destroyer : IDisposable
         var loose = _config.DropLoose;
         var seed = _rng.Next();
         var mix = new RipMix { Holes = _config.Mix.Holes, Slashes = _config.Mix.Slashes, Claws = _config.Mix.Claws };
+        var slots = Slots.ToArray();
         _job = Task.Run(() =>
         {
-            var results = plan.Values.Select(w => Tear(w, profile, mix, destroyedAt, release, loose, new Random(seed + w.Index))).ToList();
-            return (Action)(() => Finish(generation, results));
+            Result Do(Work w) => Tear(w, profile, mix, destroyedAt, release, loose, new Random(seed + w.Index));
+            Dictionary<int, bool> limbs = [];
+            foreach (var p in pairs)
+            {
+                limbs[p.Under] = p.Possible && (slots[p.Under].HasLimbs ?? HasLimbs(slots[p.Under]));
+                // Guess how it will turn out, so that most of the time nothing has to be made twice.
+                Slot u = slots[p.Under], o = slots[p.Over];
+                var likely = limbs[p.Under] && !u.Destroyed && !o.Destroyed && (o.Rips.Count > 0 || plan.TryGetValue(p.Over, out var w) && (w.Add.Count > 0 || w.Target > 0));
+                foreach (var (i, partner) in new[] { (p.Under, p.Over), (p.Over, p.Under) })
+                    if (plan.TryGetValue(i, out var work))
+                        work.Partner = likely ? slots[partner] : null;
+            }
+            var results = plan.Values.Select(Do).ToDictionary(x => x.Index);
+            foreach (var p in pairs)
+            {
+                (bool Torn, bool Gone, uint With) State(int i) => results.TryGetValue(i, out var x) ? (x.Rips.Count > 0, x.Destroyed, x.TuckedWith) : (slots[i].Rips.Count > 0, slots[i].Destroyed, slots[i].TuckedWith);
+                var over = State(p.Over);
+                var together = limbs[p.Under] && over is { Torn: true, Gone: false } && !State(p.Under).Gone;
+                foreach (var (i, partner) in new[] { (p.Under, p.Over), (p.Over, p.Under) })
+                {
+                    if (State(i).With == (together ? slots[partner].Equipped : 0))
+                        continue;
+                    // Same rips, fitted anew.
+                    var again = new Work(i, slots[i], Store.NewFile(Game.SlotNames[i], mods)) { Partner = together ? slots[partner] : null, Before = results.GetValueOrDefault(i) };
+                    results[i] = Do(again);
+                }
+            }
+            return (Action)(() =>
+            {
+                foreach (var p in pairs.Where(p => p.Possible && generation == _generation))
+                    slots[p.Under].HasLimbs = limbs[p.Under];
+                Finish(generation, results.Values.ToList());
+            });
         }, _stop.Token);
     }
 
-    private sealed record Result(int Index, Slot Slot, Garment? Garment, List<Rip> Rips, string? File, bool Destroyed, float Remaining, long Ms, string? Problem);
+    private sealed record Result(int Index, Slot Slot, Garment? Garment, List<Rip> Rips, string? File, bool Destroyed, float Remaining, long Ms, string? Problem, uint TuckedWith = 0);
+
+    private bool HasLimbs(Slot slot)
+    {
+        try { return Tuck.HasCloth(_game.Load(slot.Source!.ActualPath)); }
+        catch (Exception e)
+        {
+            _log.Warning(e, "Could not look for sleeves or trouser legs");
+            return false;
+        }
+    }
 
     private byte[] Bare(Game.Source source)
     {
@@ -455,15 +535,18 @@ public sealed class Destroyer : IDisposable
     {
         var watch = Stopwatch.StartNew();
         var (index, slot, file) = work;
-        var rips = slot.Rips.ToList();
+        var rips = (work.Before?.Rips ?? slot.Rips).ToList();
+        var with = work.Partner?.Equipped ?? 0;
         try
         {
-            var garment = slot.Garment;
+            var garment = slot.TuckedWith == with ? slot.Garment : null;
             if (garment == null)
             {
                 var bodies = slot.Source!.Bodies.Select(b => new BodySource(_game.Load(b.Path), null, _game.ReshapeFor(slot.Source, b)))
                     .Concat(slot.Source.Hidden.Select(h => new BodySource(_game.Load(h.Model.Path), h.Attributes, _game.ReshapeFor(slot.Source, h.Model)))).ToList();
-                garment = new Garment(_game.Load(slot.Source.ActualPath), bodies, index == 1, new TearSettings { Release = release });
+                garment = new Garment(_game.Load(slot.Source.ActualPath), bodies, index == 1, new TearSettings { Release = release },
+                    index is 1 or 3 && work.Partner?.Source is { } over ? new OverGear(_game.Load(over.ActualPath), _game.ReshapeFor(slot.Source, over.Race.Gear)) : null,
+                    index is 2 or 4 && with != 0);
                 if (!garment.HasCloth)
                     return new Result(index, slot, null, rips, null, false, 1, watch.ElapsedMilliseconds, "This piece has no clothing to tear.");
             }
@@ -487,7 +570,7 @@ public sealed class Destroyer : IDisposable
                     garment.SetRips(rips);
                 }
             }
-            var gone = rips.Count > 0 && Gone();
+            var gone = work.OnlyRefit ? work.Before?.Destroyed ?? slot.Destroyed : rips.Count > 0 && Gone();
             for (var i = 0; i < add && !gone; ++i)
             {
                 if (garment.NextRip(rng, rips.Count, profile.RipsToDestroy, destroyedAt, profile.SizeFactor,
@@ -503,18 +586,18 @@ public sealed class Destroyer : IDisposable
                 }
             }
 
-            if (rips.Count == 0)
-                return new Result(index, slot, garment, rips, null, false, 1, watch.ElapsedMilliseconds, null);
+            if (rips.Count == 0 && (with == 0 || index is 2 or 4))
+                return new Result(index, slot, garment, rips, null, false, 1, watch.ElapsedMilliseconds, null, with);
             var model = gone ? null : garment.Model();
             gone |= model == null;
             model ??= slot.Source!.Bodies.Count > 0 ? Bare(slot.Source) : garment.Nothing();
             File.WriteAllBytes(file, model);
-            return new Result(index, slot, garment, rips, file, gone, gone ? 0 : garment.Remaining, watch.ElapsedMilliseconds, null);
+            return new Result(index, slot, garment, rips, file, gone, gone ? 0 : garment.Remaining, watch.ElapsedMilliseconds, null, with);
         }
         catch (Exception e)
         {
             _log.Error(e, $"Tearing {Game.SlotNames[index]} failed");
-            return new Result(index, slot, slot.Garment, slot.Rips, slot.File, slot.Destroyed, slot.Remaining, watch.ElapsedMilliseconds, e.Message);
+            return new Result(index, slot, slot.Garment, slot.Rips, slot.File, slot.Destroyed, slot.Remaining, watch.ElapsedMilliseconds, e.Message, slot.TuckedWith);
         }
     }
 
@@ -528,13 +611,16 @@ public sealed class Destroyer : IDisposable
         foreach (var r in results)
         {
             var old = r.Slot.File;
-            (r.Slot.Garment, r.Slot.Rips, r.Slot.File, r.Slot.Destroyed, r.Slot.Remaining, r.Slot.BuildMs, r.Slot.Problem)
-                = (r.Garment, r.Rips, r.File, r.Destroyed, r.Remaining, r.Ms, r.Problem);
+            (r.Slot.Garment, r.Slot.Rips, r.Slot.File, r.Slot.Destroyed, r.Slot.Remaining, r.Slot.BuildMs, r.Slot.Problem, r.Slot.TuckedWith)
+                = (r.Garment, r.Rips, r.File, r.Destroyed, r.Remaining, r.Ms, r.Problem, r.TuckedWith);
             if (r.Problem != null)
                 LastError = $"{Game.SlotNames[r.Index]}: {r.Problem}";
             if (r.File != old)
                 r.Slot.WaitFrames = 0;
         }
+        foreach (var p in Partners)
+            if (results.Any(r => r.Problem != null && (r.Index == p.Under || r.Index == p.Over)))
+                _apart.Add((Slots[p.Under].Equipped, Slots[p.Over].Equipped));
         Publish();
     }
 
@@ -627,6 +713,7 @@ public sealed class Destroyer : IDisposable
         _heal = 0;
         Batch.Flush();
         _wardrobe.Clear();
+        _apart.Clear();
         var torn = false;
         for (var i = 0; i < 5; ++i)
             torn |= Reset(i);
@@ -648,7 +735,7 @@ public sealed class Destroyer : IDisposable
         for (var i = 0; i < 5; ++i)
         {
             var s = Slots[i];
-            lines.Add($"{Game.SlotNames[i]}: e{Game.Equipped(p, i) & 0xFFFF:D4}, durability {(_worn[i] is { } w ? $"{w.Durability:P1}" : "?")}, {s.Rips.Count} rips{(s.Garment != null ? $" ({s.Garment.Vertices} vertices, merged {s.Garment.Merged}x)" : "")}, {s.Remaining:P0} left{(s.Destroyed ? ", destroyed" : "")}, built in {s.BuildMs} ms, {(s.Reload.Length > 0 ? s.Reload : "no reload yet")}{(s.Garment != null ? $", squeeze {s.Garment.Squeeze * 1000:F1} mm" : "")}{(s.Problem != null ? $", problem: {s.Problem}" : "")}");
+            lines.Add($"{Game.SlotNames[i]}: e{Game.Equipped(p, i) & 0xFFFF:D4}, durability {(_worn[i] is { } w ? $"{w.Durability:P1}" : "?")}, {s.Rips.Count} rips{(s.Garment != null ? $" ({s.Garment.Vertices} vertices, merged {s.Garment.Merged}x)" : "")}, {s.Remaining:P0} left{(s.Destroyed ? ", destroyed" : "")}{(s.TuckedWith != 0 ? ", fitted together" : "")}, built in {s.BuildMs} ms, {(s.Reload.Length > 0 ? s.Reload : "no reload yet")}{(s.Garment != null ? $", squeeze {s.Garment.Squeeze * 1000:F1} mm" : "")}{(s.Problem != null ? $", problem: {s.Problem}" : "")}");
             if (s.Source != null)
                 lines.Add($"    {s.Source.GamePath} | {Path.GetFileName(s.Source.ActualPath)} | bodies: {string.Join(", ", s.Source.Bodies.Select(b => $"{Path.GetFileName(b.Path)} (c{b.Race:D4})"))} | hidden: {(s.Source.Hidden.Count == 0 ? "none" : string.Join(", ", s.Source.Hidden.Select(h => $"{Path.GetFileName(h.Model.Path)} (c{h.Model.Race:D4}) [{string.Join(" ", h.Attributes)}]")))}");
         }

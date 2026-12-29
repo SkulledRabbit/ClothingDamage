@@ -141,6 +141,14 @@ Clothes in this game are often smaller than the body beneath them, which would m
 - **Springing back:** where the cloth over squeezed skin is torn away, the skin returns to its natural shape. Cloth that is still there, such as a strap, keeps holding it, and skin coming out of a hole can't hang in front of the cloth beside it. **Body springs back** sets how easily it lets go.
 - **Hidden skin** is removed. For each point, 17 lines are sent outwards. If cloth blocks all of them, nobody can see that skin.
 
+**Sleeves in gloves and trousers in boots.** The game hides the part of a sleeve or trouser leg that is inside long gloves or boots, because the two were never made to fit. Once the gloves or boots are torn, the plugin has the game show it again, and changes your top or trousers to match:
+
+- The hidden part is moved inwards until it's beneath the innermost layer of the glove or boot, layer by layer, so a strap stays outside the sleeve and the sleeve outside the arm. The part above stays as it is.
+- It keeps its own rips, dyes and materials, because it's still part of your top or trousers.
+- The gloves or boots no longer bring an arm or leg themselves.
+
+All of this is undone when the gloves or boots are destroyed or repaired, or when the top or trousers are destroyed. If there is no cloth inside, you see your body.
+
 ### 7. Staying within the game's limits
 
 A mesh can have at most 65,535 vertices, and every rip adds some. When a mesh gets too detailed, nearby rips are replaced by one larger rip that covers them, starting with those that waste the least cloth. Rips on the front and the back are never joined. Merged rips still count and heal one by one.
@@ -149,7 +157,7 @@ A mesh can have at most 65,535 vertices, and every rip adds some. When a mesh ge
 
 A piece is destroyed when less than a set share of its cloth is left (25% by default), or when it has had clearly more rips than it should need. In durability mode, it's destroyed when it reaches the set number of rips. The bare body model then takes its place.
 
-Each set of gear also has rules about what it hides, such as a helmet hiding your hair. Destroyed gear gets the rules of ordinary clothes that hide nothing. Torn helmets keep their own rules except for the ones that hide your head.
+Each set of gear also has rules about what it hides, such as a helmet hiding your hair. Destroyed gear gets the rules of ordinary clothes that hide nothing. Torn helmets keep their own rules except for the ones that hide your head, and torn gloves and boots all except those that hide sleeves and trouser legs.
 
 ### 9. Showing it in game
 
@@ -241,6 +249,7 @@ On other systems, add `-p:DalamudLibPath=/path/to/dalamud/` with the slash at th
 | `Core/Loose.cs` | Finding cloth that would fall off |
 | `Core/Body.cs`, `Core/Garment.cs` | Fitting the body, putting a torn piece together |
 | `Core/Reshape.cs`, `Core/Joint.cs` | Converting the body between races, closing gaps at elbows and knees |
+| `Core/Tuck.cs` | Tucking sleeves into gloves and trousers into boots |
 | `Core/Mdl.cs`, `Core/Geometry.cs` | Reading and writing models, geometry helpers |
 | `Core/Penumbra.cs` | The rules for what gear hides |
 

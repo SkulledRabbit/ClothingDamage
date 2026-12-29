@@ -25,6 +25,15 @@ public static class EquipParameters
     public static ulong TornHelmet(ulong original, bool flatHair)
         => original & ~(HideHair | HideNeck | (flatHair ? 0 : HideScalp)) | (flatHair ? HideScalp : 0) | ShowHats;
 
+    // Elbow and forearm for gloves; knee, calf and ankle for boots.
+    private static ulong LimbBits(int slot) => slot switch { 2 => 0x06ul << 24, 4 => 0x0Eul << 32, _ => 0 };
+
+    /// <summary> Whether gloves or boots hide the sleeves or trouser legs inside them. </summary>
+    public static bool HidesLimbs(int slot, ulong rules) => (rules & LimbBits(slot)) != 0;
+
+    /// <summary> Rules for gloves or boots with holes: their own, but with what is inside them showing. </summary>
+    public static ulong ShowLimbs(int slot, ulong original) => original & ~LimbBits(slot);
+
     /// <summary> Look up a set in the game's own table. Blocks of 160 sets that nothing uses are left out of the file. </summary>
     public static ulong Read(byte[] table, ushort set)
     {

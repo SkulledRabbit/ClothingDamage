@@ -277,14 +277,16 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
 
     private (string Path, RaceShapes Shapes)? _shapes;
 
-    /// <summary> Safe on any thread. Null if the body already has the gear's shape, or if the conversion isn't known. </summary>
-    public Reshape? ReshapeFor(Source s, BareModel body)
+    public Reshape? ReshapeFor(Source s, BareModel body) => ReshapeFor(s, body.Race);
+
+    /// <summary> Safe on any thread. Null if something made for this race already has the gear's shape, or if the conversion isn't known. </summary>
+    public Reshape? ReshapeFor(Source s, ushort race)
     {
-        if (body.Race == s.Race.Gear)
+        if (race == s.Race.Gear)
             return null;
         if (_shapes is not { } known || known.Path != s.Shapes)
             _shapes = known = (s.Shapes, new RaceShapes(Load(s.Shapes)));
-        return Reshape.Between(known.Shapes, body.Race, s.Race.Gear, s.Race.Wearer, s.Bones);
+        return Reshape.Between(known.Shapes, race, s.Race.Gear, s.Race.Wearer, s.Bones);
     }
 
     /// <summary> Safe on any thread. </summary>

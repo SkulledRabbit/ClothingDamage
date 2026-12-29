@@ -1,6 +1,7 @@
 # Changelog
 
-## 0.7.3.0
+## 0.8.0.0
+- Torn gloves show the sleeves of your top inside them, and torn boots show your trouser legs, with the rips those have. Skin only shows where both are torn. Sleeves no longer appear out of nowhere once the gloves are destroyed.
 - Moodles messages can follow all gear, one particular piece, or the most torn piece. Each of those can show its own status at the same time.
 - New `{piece}` placeholder for Moodles messages.
 - One default for everyone. Add a role, such as tanks, or a single job to give it its own settings. Role settings you had changed are carried over.
