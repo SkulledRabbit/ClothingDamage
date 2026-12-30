@@ -133,6 +133,9 @@ public sealed class Destroyer : IDisposable
     /// <summary> The rips of a slot changed, or something else is worn in it. </summary>
     public event Action<int>? Changed;
 
+    /// <summary> A worn item itself was repaired. </summary>
+    public event Action? ItemRepaired;
+
     /// <summary> Add exactly this rip. </summary>
     public void AddRip(int slot, Rip rip)
     {
@@ -330,6 +333,7 @@ public sealed class Destroyer : IDisposable
 
     private void WatchDurability()
     {
+        var repaired = false;
         for (var i = 0; i < 5; ++i)
         {
             var now = Game.Durability(i);
@@ -337,9 +341,12 @@ public sealed class Destroyer : IDisposable
                 RepairSlot(i);
             if (now is { } x && _worn[i] is { } y && (x.Item != y.Item || x.Durability > y.Durability + 0.001f))
                 _offset.Remove((i, Slots[i].Equipped));
+            repaired |= now is { } after && _worn[i] is { } earlier && after.Item == earlier.Item && after.Durability > earlier.Durability + 0.001f;
             if (now != null)
                 _worn[i] = now;
         }
+        if (repaired)
+            ItemRepaired?.Invoke();
     }
 
     private void WatchSanctuary()

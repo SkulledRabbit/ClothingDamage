@@ -191,6 +191,9 @@ public sealed class Frame
 
     private void Fill(Piece p, Vector3[] s, int first, int from, int to)
     {
+        // Many clothes have a lining in the very same place as the outside. The side that faces the viewer has to win, every time.
+        const float behind = 0.003f, same = 5e-5f;
+        var near = Camera.Axes.Near;
         for (var t = 0; t < p.Skin.Length; ++t)
         {
             Vector3 a = s[p.Tris[3 * t]], b = s[p.Tris[3 * t + 1]], c = s[p.Tris[3 * t + 2]];
@@ -202,6 +205,7 @@ public sealed class Frame
                 continue;
             int y0 = Math.Max(from, (int)MathF.Ceiling(top - 0.5f)), y1 = Math.Min(to - 1, (int)MathF.Floor(bottom - 0.5f));
             int x0 = Math.Max(0, (int)MathF.Ceiling(MathF.Min(a.X, MathF.Min(b.X, c.X)) - 0.5f)), x1 = Math.Min(Width - 1, (int)MathF.Floor(MathF.Max(a.X, MathF.Max(b.X, c.X)) - 0.5f));
+            var back = Vector3.Dot(p.Normal[p.Tris[3 * t]] + p.Normal[p.Tris[3 * t + 1]] + p.Normal[p.Tris[3 * t + 2]], near) < 0 ? behind : 0;
             float dv = (c.Y - a.Y) / area, dw = -(b.Y - a.Y) / area;
             for (var y = y0; y <= y1; ++y)
             {
@@ -211,9 +215,9 @@ public sealed class Frame
                 {
                     if (v < -1e-4f || w < -1e-4f || v + w > 1.0001f)
                         continue;
-                    var z = a.Z + (b.Z - a.Z) * v + (c.Z - a.Z) * w;
+                    var z = a.Z + (b.Z - a.Z) * v + (c.Z - a.Z) * w - back;
                     var at = y * Width + x;
-                    if (z <= _depth[at])
+                    if (z <= _depth[at] + same)
                         continue;
                     _depth[at] = z;
                     _owner[at] = first + t;

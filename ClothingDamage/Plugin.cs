@@ -20,6 +20,10 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static ICondition Condition { get; private set; } = null!;
     [PluginService] internal static IDataManager Data { get; private set; } = null!;
     [PluginService] internal static IChatGui Chat { get; private set; } = null!;
+    [PluginService] internal static IDutyState Duty { get; private set; } = null!;
+    [PluginService] internal static IFateTable Fates { get; private set; } = null!;
+    [PluginService] internal static IAetheryteList Aetherytes { get; private set; } = null!;
+    [PluginService] internal static IGameGui Gui { get; private set; } = null!;
     [PluginService] internal static ITextureProvider Textures { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
@@ -28,6 +32,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly SettingsWindow _settings;
     private readonly Figure _figure;
     private readonly Ipc _ipc;
+    private readonly Errands _errands;
 
     public Plugin()
     {
@@ -35,9 +40,10 @@ public sealed class Plugin : IDalamudPlugin
         config.Fill();
         var game = new Game(Interface, Objects, Data, Log);
         _destroyer = new Destroyer(config, game, new Moodles(Interface, Objects, Log), Framework, Objects, Client, Condition, Log, Interface.GetPluginConfigDirectory());
-        _ipc = new Ipc(Interface, config, _destroyer, Framework, Log);
+        _errands = new Errands(config, _destroyer, Framework, Objects, Client, Duty, Fates, Aetherytes, Data, Gui, Chat, Log, () => Interface.SavePluginConfig(config));
+        _ipc = new Ipc(Interface, config, _destroyer, _errands, Framework, Log);
         _figure = new Figure(_destroyer, (w, h, p) => Textures.CreateFromRaw(RawImageSpecification.Rgba32(w, h), p, "Clothing Damage picture"), Log);
-        _settings = new SettingsWindow(config, _destroyer, _figure, game, Data, Textures, () => Interface.SavePluginConfig(config));
+        _settings = new SettingsWindow(config, _destroyer, _errands, _figure, game, Data, Textures, () => Interface.SavePluginConfig(config));
         _windows.AddWindow(_settings);
         Interface.UiBuilder.Draw += _windows.Draw;
         Interface.UiBuilder.OpenConfigUi += _settings.Toggle;
@@ -79,6 +85,7 @@ public sealed class Plugin : IDalamudPlugin
         Interface.UiBuilder.OpenMainUi -= _settings.Toggle;
         _windows.RemoveAllWindows();
         _ipc.Dispose();
+        _errands.Dispose();
         _figure.Dispose();
         _destroyer.Dispose();
     }

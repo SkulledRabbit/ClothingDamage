@@ -1,7 +1,8 @@
 # Changelog
 
-## 0.9.0.0
+## 0.9.1.0
 - **Sewing.** Turn on **Sew rips up by hand** in **Gear and repair** for a new tab with a small sewing game. A good seam makes the piece harder to rip from then on, and a poor one easier.
+- **Thread and quests.** Optional: sewing can use up thread. You earn it with small quests, such as finishing a duty, visiting a place, defeating enemies or completing a FATE. Repairing your items can fill it up again.
 - **Draw tears.** A new tab where you draw slashes, claw marks and holes onto your gear yourself.
 - Both show a picture of the gear you're wearing, torn as it is now, that you can turn and zoom. Look at everything or one piece, and turn the outlines around rips on or off.
 - New look for the whole window.

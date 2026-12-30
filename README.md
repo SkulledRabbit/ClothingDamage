@@ -236,11 +236,33 @@ A piece's strength is the average of its last four seams. A piece that is 50% st
 
 Good seams last until the piece is destroyed, you log out, or the plugin restarts. Repairing the whole piece only takes away bad ones. None of this changes the item itself: its real durability stays as it is.
 
+**Sew a random rip** picks one for you and starts right away.
+
+### 16. Thread and quests
+
+With **Requires thread** on, sewing uses up thread. One thread is good for every rip a piece has at that moment, or only for a single rip if you prefer. It's used with your first stitch, and stopping halfway doesn't cost another one.
+
+Three quests are on offer at a time, and all of them count at once. A finished one is replaced by another. You can swap any quest for a different one for free, and turn off kinds you don't like.
+
+| Quest | Reward | How it's noticed |
+|---|---|---|
+| Go to a place | 1 | You're within 20 yalms of a spot from the game's sightseeing log. Only zones you can teleport to are picked, and **Map** sets a flag |
+| Defeat 10 to 20 enemies | 1 | Something on your enemy list dies |
+| Complete a FATE | 2 | You were in its area before it reached 100%, and were still near when it did |
+| Finish any dungeon | 3 | The game says the duty is complete. From level 16 |
+| Finish any trial or raid | 3 | The same. From level 50 |
+
+**Quest rewards** multiplies all of them. You start with 3 threads.
+
+**Repairing items fills up to** a number you choose, 3 by default: repairing worn gear at a mender or with dark matter raises your thread to that. If you already have more, it stays as it is.
+
+Thread and quests are saved with the settings, so all of your characters share them. Everything is only read from the game, on your PC. No quest is sent anywhere, and nothing is given to you in the game itself.
+
 ### What it reads and writes
 
 | Reads | Writes |
 |---|---|
-| Your character's health, job, race, skeleton, worn gear and item durability | Torn models in Penumbra's mod folder, or in its own settings folder with sharing off |
+| Your character's health, job, race, skeleton, worn gear and item durability. With thread turned on, also where you are, enemies fighting you, FATEs around you, finished duties and unlocked aetherytes | Torn models in Penumbra's mod folder, or in its own settings folder with sharing off |
 | Whether you're in combat, PvP or a sanctuary | Its settings |
 | Gear and body model files | Temporary Penumbra changes, and Moodles statuses if enabled |
 
@@ -283,6 +305,8 @@ Everything goes through Dalamud's IPC and only uses types that come with .NET. S
 | `ClothingDamage.MendRips` | `Func<int slot, int count, bool>` | Take back random rips. Slot `-1` means any piece |
 | `ClothingDamage.SewRip` | `Func<int slot, int index, float bonus, bool>` | Close one rip from `GetRips` and change the strength: `0.5` is 50% harder to rip, `-0.25` is 25% easier. Enough to bring a sewing game of your own |
 | `ClothingDamage.Repair` | `Func<int slot, bool>` | Repair a piece, or everything with `-1` |
+| `ClothingDamage.GetThread` | `Func<int>` | How much thread the player has. Since 1.1 |
+| `ClothingDamage.AddThread` | `Func<int amount, bool>` | Give thread, or take it with a negative number. Since 1.1 |
 | `ClothingDamage.Changed` | `Action<int slot>` (message) | A piece was torn, repaired or changed |
 
 ```csharp
@@ -303,6 +327,7 @@ On other systems, add `-p:DalamudLibPath=/path/to/dalamud/` with the slash at th
 |---|---|
 | `Plugin.cs`, `SettingsWindow.cs`, `Config.cs` | Start-up, commands, settings |
 | `SewingTab.cs`, `TearTab.cs`, `Figure.cs`, `Style.cs` | The sewing and drawing tabs, the picture in them, the look of the window |
+| `Errands.cs`, `Core/Quests.cs` | Thread, and the quests that earn it |
 | `Ipc.cs` | What other plugins can ask for |
 | `Destroyer.cs` | Turns damage into rips and keeps the character up to date |
 | `Game.cs`, `Moodles.cs` | Everything that talks to the game and to other plugins |

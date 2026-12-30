@@ -28,7 +28,7 @@ public sealed class SettingsWindow : Window
     private readonly TearTab _tears;
     private Tab _tab;
 
-    public SettingsWindow(Config config, Destroyer destroyer, Figure figure, Game game, IDataManager data, ITextureProvider textures, System.Action save)
+    public SettingsWindow(Config config, Destroyer destroyer, Errands errands, Figure figure, Game game, IDataManager data, ITextureProvider textures, System.Action save)
         : base("Clothing Damage###ClothingDamage", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
         (_config, _destroyer, _game, _textures, _save) = (config, destroyer, game, textures, save);
@@ -38,7 +38,7 @@ public sealed class SettingsWindow : Window
         destroyer.DefaultIcon = data.GetExcelSheet<Status>().FirstOrDefault(s => s.Icon > 0 && s.StatusCategory == 2).Icon;
         _jobs = data.GetExcelSheet<ClassJob>().Where(j => j.RowId > 0 && j.Abbreviation.ToString().Length > 0)
             .Select(j => (j.RowId, j.Abbreviation.ToString(), Destroyer.RoleOf(j))).OrderBy(j => j.Item3).ThenBy(j => j.Item2).ToList();
-        (_sewing, _tears) = (new SewingTab(config, destroyer, figure, save), new TearTab(config, destroyer, figure, save));
+        (_sewing, _tears) = (new SewingTab(config, destroyer, errands, figure, save), new TearTab(config, destroyer, figure, save));
         Size = new Vector2(820, 720);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(620, 480), MaximumSize = new Vector2(2000, 1800) };
@@ -460,6 +460,28 @@ public sealed class SettingsWindow : Window
             Check("Easy sewing", ref _config.EasySewing, "Larger marks, fewer stitches, no clock, and the cloth holds still");
             Slider("Best seam", ref _config.SewBest, 0, 200, "%d%% harder to rip");
             Slider("Worst seam", ref _config.SewWorst, 0, 75, "%d%% easier to rip");
+            Check("Requires thread", ref _config.NeedThread, "Sewing uses up thread. Earn more with the quests in the Sewing tab, or by repairing your items");
+            if (_config.NeedThread)
+            {
+                ImGui.Indent();
+                var one = _config.ThreadPerRip ? 1 : 0;
+                if (Pick("One thread sews", ref one, "All rips on one piece\0A single rip\0"))
+                {
+                    _config.ThreadPerRip = one == 1;
+                    _save();
+                }
+                Slider("Repairing items fills up to", ref _config.ThreadRefill, 0, 100, _config.ThreadRefill == 0 ? "off" : _config.ThreadRefill == 1 ? "1 thread" : "%d threads", "When you repair worn gear at a mender or with dark matter, your thread goes up to this.\nIf you already have more, nothing changes");
+                Slider("Quest rewards", ref _config.ThreadReward, 1, 10, _config.ThreadReward == 1 ? "normal" : "%d times as much");
+                ImGui.TextUnformatted("Quests I want");
+                Check("Duties", ref _config.QuestDuties, "Dungeons, trials and raids");
+                ImGui.SameLine();
+                Check("Places", ref _config.QuestPlaces, "Spots from the sightseeing log, in zones you can teleport to");
+                ImGui.SameLine();
+                Check("Enemies", ref _config.QuestEnemies);
+                ImGui.SameLine();
+                Check("FATEs", ref _config.QuestFates);
+                ImGui.Unindent();
+            }
             ImGui.Unindent();
             if (_config.RepairOnZoneChange || _config.RepairInSanctuary || _config.RepairInOutposts || _config.RepairOnDeath || _config.RepairAfterCombatSeconds > 0)
                 Wrapped("The options above still repair gear for you. Turn them off if you want to sew everything yourself.");

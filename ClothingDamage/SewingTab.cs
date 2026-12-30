@@ -7,7 +7,7 @@ using static ClothingDamage.Style;
 namespace ClothingDamage;
 
 /// <summary> Pick a rip on the picture, then sew it up. </summary>
-public sealed class SewingTab(Config config, Destroyer destroyer, Figure figure, Action save)
+public sealed class SewingTab(Config config, Destroyer destroyer, Errands errands, Figure figure, Action save)
 {
     private static readonly (int?, string)[] Views = [(null, "All"), (0, "Head"), (1, "Body"), (2, "Hands"), (3, "Legs"), (4, "Feet")];
     private static readonly string[] Praise = ["Poor", "Rough", "Good", "Flawless"];
@@ -79,26 +79,39 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Figure figure,
         if (_rip != null)
         {
             Say($"{Game.SlotNames[_slot]}{(destroyer.Slots[_slot].Destroyed ? ", destroyed" : "")}", Text);
-            using (ImRaii.Disabled(destroyer.Closing(_rip)))
+            using (ImRaii.Disabled(destroyer.Closing(_rip) || !errands.CanSew(_rip)))
                 if (Main("Sew it up", new Vector2(-1, 0)))
                     Start();
+            if (config.NeedThread)
+                Say(errands.Threaded(_rip) ? "Already threaded, so this one is free." : config.Thread == 0 ? "You're out of thread. Finish a quest below, or repair your items."
+                    : config.ThreadPerRip ? "Uses 1 thread." : "Uses 1 thread, for every rip this piece has now.", config.Thread == 0 && !errands.Threaded(_rip) ? Warn : null);
         }
         else if (destroyer.Slots.Any(s => s.Rips.Count > 0))
             Say("None. Click one in the picture, or take the next one:");
         else
             Say("Nothing is torn right now.");
-        using (ImRaii.Disabled(destroyer.Slots.All(s => s.Rips.Count == 0)))
+        var open = Open();
+        using (ImRaii.Disabled(open.Length == 0))
         {
             if (ImGui.Button("Choose the next rip", new Vector2(-1, 0)))
                 ChooseNext();
-            if (ImGui.Button("Repair a random rip", new Vector2(-1, 0)))
-                destroyer.CloseRandom(1, figure.Only);
-            Tip("Closes one without sewing. The piece doesn't get any stronger or weaker.\nOnly picks from the piece you're looking at");
+            using (ImRaii.Disabled(!open.Any(x => errands.CanSew(x.Rip))))
+                if (ImGui.Button("Sew a random rip", new Vector2(-1, 0)))
+                {
+                    // Those that are already paid for come first.
+                    Random.Shared.Shuffle(open);
+                    (_slot, _rip) = open.OrderByDescending(x => errands.Threaded(x.Rip)).First();
+                    Start();
+                }
+            Tip("Picks one and starts sewing right away. Only picks from the piece you're looking at");
         }
         if (_result.Length > 0)
             Say(_result, _resultColor);
         else if (destroyer.Pending > 0)
             Say($"{(destroyer.Progress.Length > 0 ? destroyer.Progress : "Waiting")}...");
+
+        if (config.NeedThread)
+            Quests();
 
         Title("Your gear");
         for (var i = 0; i < 5; ++i)
@@ -118,9 +131,44 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Figure figure,
         }
     }
 
-    private void ChooseNext()
+    private void Quests()
     {
-        var all = Enumerable.Range(0, 5).Where(i => figure.Only is not { } one || one == i).SelectMany(i => destroyer.Slots[i].Rips.Select(r => (Slot: i, Rip: r))).Where(x => !destroyer.Closing(x.Rip)).ToList();
+        Title($"Thread: {config.Thread}");
+        if (config.Quests.Count == 0)
+        {
+            Say("No quests right now. Choose which ones you want in Gear and repair.");
+            errands.Fill();
+        }
+        foreach (var q in config.Quests.ToArray())
+        {
+            using var id = ImRaii.PushId(q.GetHashCode());
+            Say(q.Text, Text);
+            if (q.Goal > 1)
+                Bar(q.Done / (float)q.Goal, $"{q.Done} of {q.Goal}", Gold);
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(Gold, $"+{Errands.Spools(errands.RewardOf(q))}");
+            ImGui.SameLine(MathF.Max(0, ImGui.GetContentRegionMax().X - (q.Spot != null ? 114 : 54) * U));
+            if (q.Spot != null)
+            {
+                if (ImGui.Button("Map", new Vector2(54 * U, 0)))
+                    errands.ShowOnMap(q);
+                Tip("Get within 20 yalms of the flag");
+                ImGui.SameLine(0, 6 * U);
+            }
+            if (ImGui.Button("Swap", new Vector2(54 * U, 0)))
+                errands.Swap(q);
+            Tip("Get a different quest instead");
+        }
+    }
+
+    /// <summary> Rips that are still open, on what is being looked at. </summary>
+    private (int Slot, Rip Rip)[] Open()
+        => Enumerable.Range(0, 5).Where(i => figure.Only is not { } one || one == i).SelectMany(i => destroyer.Slots[i].Rips.Select(r => (Slot: i, Rip: r))).Where(x => !destroyer.Closing(x.Rip)).ToArray();
+
+    /// <param name="sewable"> Skip those there is no thread for. </param>
+    private void ChooseNext(bool sewable = false)
+    {
+        var all = Open().Where(x => !sewable || errands.CanSew(x.Rip)).ToList();
         if (all.Count == 0)
             return;
         (_slot, _rip) = all[(all.FindIndex(x => x.Rip == _rip) + 1) % all.Count];
@@ -131,8 +179,11 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Figure figure,
 
     private void Start()
     {
-        if (_rip == null)
+        if (_rip == null || !errands.CanSew(_rip))
+        {
+            _rip = null;
             return;
+        }
         _game = new SewingGame(_slot, _rip, config.EasySewing, Random.Shared.Next());
         _result = "";
     }
@@ -182,6 +233,9 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Figure figure,
         // After drawing, because that is what the player aimed at.
         if (hit && !game.Finished)
             game.Click(mouse);
+        // Only looking at it is free.
+        if (game.Sewn + game.Pricks > 0)
+            errands.Use(game.Slot, game.Rip);
         if (game.Last is { Ago: < 0.8f } last && !game.Finished)
         {
             var text = last.Score >= 90 ? "Perfect!" : last.Score >= 65 ? "Good" : last.Score >= 35 ? "Loose" : "Sloppy";
@@ -216,13 +270,13 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Figure figure,
     {
         ImGui.AlignTextToFramePadding();
         ImGui.TextColored(_resultColor, _result);
-        var more = destroyer.Slots.SelectMany(s => s.Rips).Any(r => r != game.Rip && !destroyer.Closing(r));
+        var more = Open().Any(x => x.Rip != game.Rip && errands.CanSew(x.Rip));
         ImGui.SameLine(MathF.Max(0, ImGui.GetContentRegionMax().X - (more ? 190 : 80) * U));
         if (more)
         {
             if (Main("Next rip", new Vector2(100 * U, 0)))
             {
-                ChooseNext();
+                ChooseNext(true);
                 if (_rip == game.Rip)
                     _rip = null;
                 _told = false;

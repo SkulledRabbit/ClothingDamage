@@ -11,7 +11,7 @@ namespace ClothingDamage;
 /// </summary>
 public sealed class Ipc : IDisposable
 {
-    public const int Major = 1, Minor = 0;
+    public const int Major = 1, Minor = 1;
     private const string Name = "ClothingDamage.";
     private const int MostAtOnce = 20, MostPoints = 200;
 
@@ -23,7 +23,7 @@ public sealed class Ipc : IDisposable
     private readonly List<Action> _undo = [];
     private readonly Action<int> _tell;
 
-    public Ipc(IDalamudPluginInterface pi, Config config, Destroyer destroyer, IFramework framework, IPluginLog log)
+    public Ipc(IDalamudPluginInterface pi, Config config, Destroyer destroyer, Errands errands, IFramework framework, IPluginLog log)
     {
         (_config, _destroyer, _framework, _log) = (config, destroyer, framework, log);
 
@@ -81,6 +81,14 @@ public sealed class Ipc : IDisposable
                 destroyer.RepairSlot(slot);
         }));
         _undo.Add(repair.UnregisterFunc);
+
+        var thread = pi.GetIpcProvider<int>(Name + "GetThread");
+        thread.RegisterFunc(() => config.Thread);
+        _undo.Add(thread.UnregisterFunc);
+
+        var give = pi.GetIpcProvider<int, bool>(Name + "AddThread");
+        give.RegisterFunc(amount => _config.AllowPlugins && Do(() => errands.Give(Math.Clamp(amount, -Errands.Most, Errands.Most))));
+        _undo.Add(give.UnregisterFunc);
 
         var changed = pi.GetIpcProvider<int, object?>(Name + "Changed");
         _tell = slot =>

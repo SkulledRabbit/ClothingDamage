@@ -54,6 +54,16 @@ public sealed class Config : IPluginConfiguration
     public bool EasySewing;
     /// <summary> The most a seam can add to or take away from what a piece can take, in percent. </summary>
     public int SewBest = 50, SewWorst = 25;
+    /// <summary> Sewing uses up thread, which is earned with quests. </summary>
+    public bool NeedThread;
+    /// <summary> A thread is only good for one rip instead of everything torn on a piece. </summary>
+    public bool ThreadPerRip;
+    public int Thread = 3;
+    /// <summary> Repairing an item fills the thread up to this. </summary>
+    public int ThreadRefill = 3;
+    public int ThreadReward = 1;
+    public bool QuestDuties = true, QuestPlaces = true, QuestEnemies = true, QuestFates = true;
+    public List<Quest> Quests = [];
     public bool Highlight = true;
     /// <summary> Let other plugins tear and repair gear. </summary>
     public bool AllowPlugins = true;
