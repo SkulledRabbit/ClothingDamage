@@ -134,6 +134,10 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
     private void Quests()
     {
         Title($"Thread: {config.Thread}");
+        var swaps = config.Swaps;
+        var wait = SwapCount.UntilNext(DateTime.UtcNow);
+        ImGui.TextColored(Dim, $"Swaps left: {Math.Min(swaps.Left, swaps.Most)} of {swaps.Most}");
+        Tip($"Every quest you finish gives one back, up to {swaps.Most}.\nAll of them come back at the daily reset, in {(wait.TotalHours >= 1 ? $"{(int)wait.TotalHours} h {wait.Minutes} min" : $"{Math.Max(1, wait.Minutes)} min")}");
         if (config.Quests.Count == 0)
         {
             Say("No quests right now. Choose which ones you want in Gear and repair.");
@@ -155,9 +159,10 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
                 Tip("Get within 20 yalms of the flag");
                 ImGui.SameLine(0, 6 * U);
             }
-            if (ImGui.Button("Swap", new Vector2(54 * U, 0)))
-                errands.Swap(q);
-            Tip("Get a different quest instead");
+            using (ImRaii.Disabled(swaps.Left <= 0 || swaps.Most <= 0))
+                if (ImGui.Button("Swap", new Vector2(54 * U, 0)))
+                    errands.Swap(q);
+            Tip(swaps.Left > 0 && swaps.Most > 0 ? "Get a different quest instead" : "No swaps left. Finish a quest to get one back, or wait for the daily reset");
         }
     }
 

@@ -472,6 +472,7 @@ public sealed class SettingsWindow : Window
                 }
                 Slider("Repairing items fills up to", ref _config.ThreadRefill, 0, 100, _config.ThreadRefill == 0 ? "off" : _config.ThreadRefill == 1 ? "1 thread" : "%d threads", "When you repair worn gear at a mender or with dark matter, your thread goes up to this.\nIf you already have more, nothing changes");
                 Slider("Quest rewards", ref _config.ThreadReward, 1, 10, _config.ThreadReward == 1 ? "normal" : "%d times as much");
+                Slider("Quest swaps each day", ref _config.Swaps.Most, 0, 10, _config.Swaps.Most == 0 ? "none" : "%d", "How often you can trade a quest for a different one.\nThey fill up at the daily reset, and every quest you finish gives one back");
                 ImGui.TextUnformatted("Quests I want");
                 Check("Duties", ref _config.QuestDuties, "Dungeons, trials and raids");
                 ImGui.SameLine();

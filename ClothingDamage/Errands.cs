@@ -127,10 +127,18 @@ public sealed class Errands : IDisposable
             _save();
     }
 
+    /// <summary> Get another quest for this one. Costs nothing if there is no other to get. </summary>
     public void Swap(Quest q)
     {
-        _config.Quests.Remove(q);
-        Fill(q.Kind);
+        _config.Swaps.Refresh(DateTime.UtcNow);
+        var at = _config.Quests.IndexOf(q);
+        if (at < 0 || _config.Swaps.Left <= 0)
+            return;
+        var others = _config.Quests.Where(o => o != q).ToList();
+        if (QuestBoard.Make(_rng, Kinds(), others, AnySpot, q.Kind) is not { } other || other.Kind == q.Kind && (q.Kind is not QuestKind.Place || other.Spot == q.Spot))
+            return;
+        _config.Quests[at] = other;
+        --_config.Swaps.Left;
         _save();
     }
 
@@ -177,6 +185,7 @@ public sealed class Errands : IDisposable
             return;
         }
         _config.Quests.Remove(q);
+        _config.Swaps.Finished();
         Give(RewardOf(q));
         _chat.Print($"Clothing Damage: {q.Text}: done! You got {Spools(RewardOf(q))} and now have {_config.Thread}.");
         Fill(q.Kind);
@@ -201,7 +210,11 @@ public sealed class Errands : IDisposable
         try
         {
             if (_frame % 300 == 0)
+            {
                 Fill();
+                if (_config.Swaps.Refresh(DateTime.UtcNow))
+                    _save();
+            }
             foreach (var q in _config.Quests.Where(q => q.Kind is QuestKind.Place && q.Reached(_client.TerritoryType, me.Position)).ToList())
                 Progress(q, 1);
             WatchEnemies();

@@ -64,6 +64,7 @@ public sealed class Config : IPluginConfiguration
     public int ThreadReward = 1;
     public bool QuestDuties = true, QuestPlaces = true, QuestEnemies = true, QuestFates = true;
     public List<Quest> Quests = [];
+    public SwapCount Swaps = new();
     public bool Highlight = true;
     /// <summary> Let other plugins tear and repair gear. </summary>
     public bool AllowPlugins = true;

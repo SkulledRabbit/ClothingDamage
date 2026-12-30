@@ -242,7 +242,7 @@ Good seams last until the piece is destroyed, you log out, or the plugin restart
 
 With **Requires thread** on, sewing uses up thread. One thread is good for every rip a piece has at that moment, or only for a single rip if you prefer. It's used with your first stitch, and stopping halfway doesn't cost another one.
 
-Three quests are on offer at a time, and all of them count at once. A finished one is replaced by another. You can swap any quest for a different one for free, and turn off kinds you don't like.
+Three quests are on offer at a time, and all of them count at once. A finished one is replaced by another. You can swap a quest for a different one twice a day, and turn off kinds you don't like. Swaps come back at the game's daily reset (15:00 UTC), and every quest you finish gives one back, up to the limit. The limit can be set from 0 to 10.
 
 | Quest | Reward | How it's noticed |
 |---|---|---|

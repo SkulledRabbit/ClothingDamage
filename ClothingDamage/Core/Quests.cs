@@ -32,6 +32,32 @@ public sealed class Quest
         => Spot is { } s && s.Territory == territory && new Vector2(at.X - s.X, at.Z - s.Z).Length() < 20 && MathF.Abs(at.Y - s.Y) < 30;
 }
 
+/// <summary> How often quests can still be swapped. Fills up once a day, and every finished quest gives one back. </summary>
+public sealed class SwapCount
+{
+    public int Most = 2, Left = 2;
+    /// <summary> The day it was last filled up, or 0 for never. </summary>
+    public int Day;
+
+    /// <summary> Days change when the game's own daily things do, at 15:00 UTC. </summary>
+    public static int DayOf(DateTime utc) => (int)Math.Floor((utc - new DateTime(2020, 1, 1, 15, 0, 0, DateTimeKind.Utc)).TotalDays);
+
+    public static TimeSpan UntilNext(DateTime utc) => new DateTime(2020, 1, 1, 15, 0, 0, DateTimeKind.Utc).AddDays(DayOf(utc) + 1) - utc;
+
+    /// <summary> Returns whether anything changed. </summary>
+    public bool Refresh(DateTime utc)
+    {
+        var (left, day) = (Left, Day);
+        // Only forwards, so a clock that was set back doesn't give more.
+        if (DayOf(utc) > Day)
+            (Left, Day) = (Most, DayOf(utc));
+        Left = Math.Clamp(Left, 0, Math.Max(0, Most));
+        return (left, day) != (Left, Day);
+    }
+
+    public void Finished() => Left = Math.Min(Most, Left + 1);
+}
+
 /// <summary> The errands on offer. All of them count at the same time, and a finished one makes room for another. </summary>
 public static class QuestBoard
 {
