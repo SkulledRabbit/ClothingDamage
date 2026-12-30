@@ -3,14 +3,15 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin.Services;
 using ClothingDamage.Core;
+using Dalamud.Interface.Utility.Raii;
 using Lumina.Excel.Sheets;
+using static ClothingDamage.Style;
 
 namespace ClothingDamage;
 
 public sealed class SettingsWindow : Window
 {
     private static readonly string[] RoleNames = ["Tanks", "Healers", "Melee DPS", "Physical ranged DPS", "Casters", "Crafters and gatherers"];
-    private static readonly Vector4 Warn = new(1, 0.6f, 0.3f, 1);
 
     private readonly Config _config;
     private readonly Destroyer _destroyer;
@@ -23,9 +24,12 @@ public sealed class SettingsWindow : Window
     private Role? _addRole = Role.Tank;
     private uint _addJob;
     private string _iconSearch = "";
+    private readonly SewingTab _sewing;
+    private readonly TearTab _tears;
+    private Tab _tab;
 
-    public SettingsWindow(Config config, Destroyer destroyer, Game game, IDataManager data, ITextureProvider textures, System.Action save)
-        : base("Clothing Damage###ClothingDamage")
+    public SettingsWindow(Config config, Destroyer destroyer, Figure figure, Game game, IDataManager data, ITextureProvider textures, System.Action save)
+        : base("Clothing Damage###ClothingDamage", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
         (_config, _destroyer, _game, _textures, _save) = (config, destroyer, game, textures, save);
         _icons = data.GetExcelSheet<Status>().Where(s => s.Icon > 0 && s.Name.ToString().Length > 0)
@@ -34,75 +38,106 @@ public sealed class SettingsWindow : Window
         destroyer.DefaultIcon = data.GetExcelSheet<Status>().FirstOrDefault(s => s.Icon > 0 && s.StatusCategory == 2).Icon;
         _jobs = data.GetExcelSheet<ClassJob>().Where(j => j.RowId > 0 && j.Abbreviation.ToString().Length > 0)
             .Select(j => (j.RowId, j.Abbreviation.ToString(), Destroyer.RoleOf(j))).OrderBy(j => j.Item3).ThenBy(j => j.Item2).ToList();
-        SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(460, 380), MaximumSize = new Vector2(1200, 1400) };
+        (_sewing, _tears) = (new SewingTab(config, destroyer, figure, save), new TearTab(config, destroyer, figure, save));
+        Size = new Vector2(820, 720);
+        SizeCondition = ImGuiCond.FirstUseEver;
+        SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(620, 480), MaximumSize = new Vector2(2000, 1800) };
     }
+
+    private enum Tab { Status, Damage, Gear, Tears, Sewing, Others, Moodles }
 
     private void Check(string label, ref bool value, string? help = null)
     {
-        if (ImGui.Checkbox(label, ref value))
+        if (Switch(label, ref value, help))
             _save();
-        if (help != null && ImGui.IsItemHovered())
-            ImGui.SetTooltip(help);
+    }
+
+    /// <summary> The name on the left and the control filling the rest, up to a point. </summary>
+    private static void Row(string label, string? help)
+    {
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted(label.Split("##")[0]);
+        Tip(help);
+        ImGui.SameLine(MathF.Max(ImGui.GetCursorPosX() + 185 * U, 0));
+        ImGui.SetNextItemWidth(MathF.Min(ImGui.GetContentRegionAvail().X, 340 * U));
     }
 
     private void Slider(string label, ref int value, int min, int max, string format, string? help = null)
     {
-        ImGui.SetNextItemWidth(220);
-        if (ImGui.SliderInt(label, ref value, min, max, format, ImGuiSliderFlags.AlwaysClamp))
+        Row(label, help);
+        if (ImGui.SliderInt($"##{label}", ref value, min, max, format, ImGuiSliderFlags.AlwaysClamp))
             _save();
-        if (help != null && ImGui.IsItemHovered())
-            ImGui.SetTooltip(help);
+        Tip(help);
     }
 
-    private void Slider(string label, ref float value, float min, float max, string? help = null)
+    private void Slider(string label, ref float value, float min, float max, string? help = null, string format = "%.2f")
     {
-        ImGui.SetNextItemWidth(220);
-        if (ImGui.SliderFloat(label, ref value, min, max, "%.2f", ImGuiSliderFlags.AlwaysClamp))
+        Row(label, help);
+        if (ImGui.SliderFloat($"##{label}", ref value, min, max, format, ImGuiSliderFlags.AlwaysClamp))
             _save();
-        if (help != null && ImGui.IsItemHovered())
-            ImGui.SetTooltip(help);
+        Tip(help);
+    }
+
+    private bool Pick(string label, ref int value, string options)
+    {
+        Row(label, null);
+        return ImGui.Combo($"##{label}", ref value, options);
+    }
+
+    public override void OnClose()
+    {
+        _sewing.Stop();
+        _tears.Stop();
     }
 
     public override void Draw()
     {
-        if (_game.PenumbraVersion() == null)
-            ImGui.TextColored(Warn, "Penumbra isn't running. Clothing Damage needs it to change your gear.");
-        if (!ImGui.BeginTabBar("tabs"))
-            return;
-        if (ImGui.BeginTabItem("Status"))
+        Push();
+        try
         {
-            ShowStatus();
-            ImGui.EndTabItem();
+            if (_game.PenumbraVersion() == null)
+                Say("Penumbra isn't running. Clothing Damage needs it to change your gear.", Warn);
+            if (_tab is Tab.Sewing && !_config.Sewing)
+                _tab = Tab.Gear;
+            if (_config.Sewing)
+                Choice("tabs", ref _tab, (Tab.Status, "Status"), (Tab.Damage, "Damage"), (Tab.Gear, "Gear and repair"), (Tab.Tears, "Draw tears"), (Tab.Sewing, "Sewing"), (Tab.Others, "Sharing"), (Tab.Moodles, "Moodles"));
+            else
+                Choice("tabs", ref _tab, (Tab.Status, "Status"), (Tab.Damage, "Damage"), (Tab.Gear, "Gear and repair"), (Tab.Tears, "Draw tears"), (Tab.Others, "Sharing"), (Tab.Moodles, "Moodles"));
+            if (_tab is not Tab.Sewing)
+                _sewing.Stop();
+            if (_tab is not Tab.Tears)
+                _tears.Stop();
+            ImGui.Dummy(new Vector2(0, U));
+            // Each has its own identity, so that they don't share a scroll position.
+            using var id = ImRaii.PushId((int)_tab);
+            switch (_tab)
+            {
+                case Tab.Tears:
+                    _tears.Draw();
+                    return;
+                case Tab.Sewing:
+                    _sewing.Draw();
+                    return;
+            }
+            using var page = ImRaii.Child("page", new Vector2(-1, -1), true);
+            if (!page)
+                return;
+            switch (_tab)
+            {
+                case Tab.Status: ShowStatus(); break;
+                case Tab.Damage: Damage(); break;
+                case Tab.Gear:   Gear(); break;
+                case Tab.Others: Sharing(); break;
+                default:         Moodles(); break;
+            }
         }
-        if (ImGui.BeginTabItem("Damage"))
+        finally
         {
-            Damage();
-            ImGui.EndTabItem();
+            Pop();
         }
-        if (ImGui.BeginTabItem("Gear and repair"))
-        {
-            Gear();
-            ImGui.EndTabItem();
-        }
-        if (ImGui.BeginTabItem("Other players"))
-        {
-            Sharing();
-            ImGui.EndTabItem();
-        }
-        if (ImGui.BeginTabItem("Moodles"))
-        {
-            Moodles();
-            ImGui.EndTabItem();
-        }
-        ImGui.EndTabBar();
     }
 
-    private static void Wrapped(string text)
-    {
-        ImGui.PushTextWrapPos();
-        ImGui.TextUnformatted(text);
-        ImGui.PopTextWrapPos();
-    }
+    private static void Wrapped(string text) => Say(text);
 
     private void ShowStatus()
     {
@@ -110,28 +145,37 @@ public sealed class SettingsWindow : Window
         var p = _destroyer.Profile;
         Wrapped($"{_destroyer.CurrentJobName}: {p.Describe()}");
         if (p.Mode is not TriggerMode.Durability)
-            ImGui.ProgressBar(_destroyer.Health.Progress, new Vector2(-1, 0), "Next rip");
+            Bar(_destroyer.Health.Progress, "Next rip", Accent);
         if (p is { HealRepairs: true, Mode: not TriggerMode.Durability })
-            ImGui.ProgressBar(_destroyer.Health.HealProgress, new Vector2(-1, 0), "Next rip healed");
+            Bar(_destroyer.Health.HealProgress, "Next rip healed", Good);
         if (p.ShowAfter > 1)
             ImGui.TextUnformatted($"Saved up: {_destroyer.Batch.Waiting} of {p.ShowAfter}");
-        ImGui.Separator();
+        Title("Your gear");
         for (var i = 0; i < 5; ++i)
         {
             var s = _destroyer.Slots[i];
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted(Game.SlotNames[i]);
+            ImGui.SameLine(70 * U);
+            if (s.Problem != null)
+            {
+                Say(s.Problem);
+                continue;
+            }
             if (ImGui.Button($"Rip##{i}"))
                 _destroyer.AddRips(1, i, byHand: true);
             ImGui.SameLine();
-            ImGui.ProgressBar(s.Destroyed ? 0 : s.Remaining, new Vector2(160, 0), s.Destroyed ? "destroyed" : $"{s.Remaining:P0}");
+            var strength = _destroyer.Strength(i);
+            Bar(s.Destroyed ? 0 : s.Remaining, s.Destroyed ? "destroyed" : $"{s.Remaining:P0}", s.Remaining > 0.6f ? Good : s.Remaining > 0.4f ? Warn : Accent, MathF.Min(ImGui.GetContentRegionAvail().X - 130 * U, 340 * U));
             ImGui.SameLine();
-            ImGui.TextUnformatted(Game.SlotNames[i]);
-            if (s.Problem != null)
-            {
-                ImGui.SameLine();
-                ImGui.TextColored(Warn, s.Problem);
-            }
+            ImGui.TextColored(Dim, s.Rips.Count switch { 0 => "no rips", 1 => "1 rip", var n => $"{n} rips" });
+            if (MathF.Abs(strength - 1) < 0.005f)
+                continue;
+            ImGui.SameLine();
+            ImGui.TextColored(strength > 1 ? Good : Warn, $"{strength - 1:+0%;-0%}");
+            Tip("How much more or less damage it takes to rip this piece, from sewing");
         }
-        ImGui.Separator();
+        Title("By hand");
         if (ImGui.Button("Random rip"))
             _destroyer.AddRips(1, byHand: true);
         ImGui.SameLine();
@@ -139,23 +183,20 @@ public sealed class SettingsWindow : Window
             _destroyer.AddRips(1, null, RipStyle.Claw, true);
         ImGui.SameLine();
         if (ImGui.Button("Mend one rip"))
-            _destroyer.Mend(1, true);
+            _destroyer.CloseRandom(1);
         ImGui.SameLine();
-        if (ImGui.Button("Repair everything"))
+        if (Main("Repair everything"))
             _destroyer.Repair();
         ImGui.SameLine();
         if (ImGui.Button("Copy report"))
             ImGui.SetClipboardText(_destroyer.Report());
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Technical details to paste when something looks wrong");
+        Tip("Technical details to paste when something looks wrong");
         // Always takes up its line, so the window doesn't jump.
         var (count, doing) = (_destroyer.Pending, _destroyer.Progress);
         ImGui.TextUnformatted(count > 0 ? $"Pending: {count} {(count == 1 ? "rip" : "rips")}{(doing.Length > 0 ? $". {doing}..." : "")}" : doing.Length > 0 ? $"{doing}..." : "Nothing pending");
         if (_destroyer.LastError.Length > 0)
         {
-            ImGui.PushTextWrapPos();
-            ImGui.TextColored(Warn, _destroyer.LastError);
-            ImGui.PopTextWrapPos();
+            Say(_destroyer.LastError, Warn);
         }
     }
 
@@ -164,20 +205,16 @@ public sealed class SettingsWindow : Window
         Check("Let sync plugins share my torn gear", ref _config.Share, "Applies from the next rip");
         if (!_config.Share)
             return;
-        ImGui.SetNextItemWidth(220);
-        if (ImGui.SliderFloat("Seconds between updates", ref _config.ShareSeconds, 0.75f, 30, "%.1f", ImGuiSliderFlags.AlwaysClamp))
-            _save();
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Every update uploads the pieces that changed.\nRips that happen in between are added together at the next update");
+        Slider("Seconds between updates", ref _config.ShareSeconds, 0.75f, 30, "Every update uploads the pieces that changed.\nRips that happen in between are added together at the next update", "%.1f");
         ImGui.Separator();
         var found = _game.SyncPlugins;
         if (found.Length > 0)
             Wrapped($"Running: {found}. Players you're paired with there can see your torn gear.");
         else
-            ImGui.TextColored(Warn, "Neither Lightless Sync nor Sundouleia is running.");
+            Say("Neither Lightless Sync nor Sundouleia is running.", Warn);
         Wrapped("The torn models are kept in Penumbra's mod folder, because sync plugins only share files from there. Penumbra may list them as \"Clothing Damage (torn gear)\". You can leave that disabled.");
         if (_destroyer.Store.Problem.Length > 0)
-            ImGui.TextColored(Warn, $"Not shared: {_destroyer.Store.Problem}");
+            Say($"Not shared: {_destroyer.Store.Problem}", Warn);
     }
 
     private void Edit(Profile p)
@@ -185,9 +222,8 @@ public sealed class SettingsWindow : Window
         Check("Rip this gear", ref p.Enabled);
         if (!p.Enabled)
             return;
-        ImGui.SetNextItemWidth(220);
         var mode = (int)p.Mode;
-        if (ImGui.Combo("Rip by", ref mode, "Total health lost\0Health level reached\0Item durability\0"))
+        if (Pick("Rip by", ref mode, "Total health lost\0Health level reached\0Item durability\0"))
         {
             p.Mode = (TriggerMode)mode;
             _save();
@@ -203,14 +239,13 @@ public sealed class SettingsWindow : Window
         var levels = p.Mode is TriggerMode.HealthLevel;
         // Marks can't go past 100%, but the setting for lost health is kept if the mode is only being tried out.
         var every = p.Range is var (low, high) && levels ? low : p.StepPercent;
-        ImGui.SetNextItemWidth(220);
-        if (ImGui.SliderInt("Every", ref every, 1, levels ? 100 : Profile.MostLost, "%d%% of max health", ImGuiSliderFlags.AlwaysClamp))
+        Row("Every", null);
+        if (ImGui.SliderInt("##every", ref every, 1, levels ? 100 : Profile.MostLost, "%d%% of max health", ImGuiSliderFlags.AlwaysClamp))
         {
             p.StepPercent = every;
             _save();
         }
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(levels ? "The gap between marks. With 25%, the marks are 75%, 50%, 25% and 0%"
+        Tip(levels ? "The gap between marks. With 25%, the marks are 75%, 50%, 25% and 0%"
                 : "How much health you lose for each step.\nAbove 100% means losing more than your whole health bar, with healing in between");
         if (!levels)
             Slider("Jitter", ref p.Jitter, 0, Profile.MostLost, p.Jitter == 0 ? "none" : $"{low}%% to {high}%%",
@@ -240,22 +275,19 @@ public sealed class SettingsWindow : Window
         Check("Show statuses with Moodles", ref _config.UseMoodles);
         if (_config.UseMoodles && _destroyer.MoodlesProblem.Length > 0)
         {
-            ImGui.PushTextWrapPos();
-            ImGui.TextColored(Warn, _destroyer.MoodlesProblem);
-            ImGui.PopTextWrapPos();
+            Say(_destroyer.MoodlesProblem, Warn);
         }
         Wrapped("Choose what each message follows. All gear, the most torn piece and every single piece can each show one status at the same time: "
           + "the message with the highest percentage reached. 50% is halfway to destroyed, and 100% is destroyed.");
         Wrapped("You can use {torn}, {rips}, {piece} and {destroyed}, for example \"{piece}: {torn}% torn\". Moodles' own formatting tags work too.");
-        ImGui.BeginChild("messages");
+        
         for (var i = 0; i < _config.Messages.Count; ++i)
         {
             var m = _config.Messages[i];
             ImGui.PushID(i);
             ImGui.Separator();
-            ImGui.SetNextItemWidth(220);
             var follows = (int)m.Follows;
-            if (ImGui.Combo("Follows", ref follows, "All gear together\0Head\0Body\0Hands\0Legs\0Feet\0Most torn piece\0"))
+            if (Pick("Follows", ref follows, "All gear together\0Head\0Body\0Hands\0Legs\0Feet\0Most torn piece\0"))
             {
                 m.Follows = (Follows)follows;
                 _save();
@@ -280,7 +312,6 @@ public sealed class SettingsWindow : Window
             _config.Messages.Add(new Message { AtPercent = 50, Title = "Torn Gear" });
             _save();
         }
-        ImGui.EndChild();
     }
 
     private void Icon(uint id, float height)
@@ -314,18 +345,15 @@ public sealed class SettingsWindow : Window
 
     private void Damage()
     {
-        ImGui.BeginChild("damage");
-        ImGui.TextUnformatted("Default for everyone");
+        Title("Default for everyone");
         ImGui.PushID("default");
         ImGui.Indent();
         Edit(_config.Default);
         ImGui.Unindent();
         ImGui.PopID();
         Check("Leave crafters and gatherers alone", ref _config.SkipCrafters, "Unless you add settings for them below");
-        ImGui.Separator();
-        ImGui.TextUnformatted("Roles and jobs with their own settings");
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("A job's own settings come first, then those of its role, then the default");
+        Title("Roles and jobs with their own settings");
+        Tip("A job's own settings come first, then those of its role, then the default");
         if (_config.Jobs.Count + _config.ByRole.Count == 0)
             ImGui.TextDisabled("None. Everyone uses the default.");
         var used = _destroyer.Profile;
@@ -366,7 +394,6 @@ public sealed class SettingsWindow : Window
             _save();
         }
         ImGui.EndDisabled();
-        ImGui.EndChild();
     }
 
     private string JobName(uint id) => _jobs.FirstOrDefault(j => j.Id == id).Name ?? $"Job {id}";
@@ -390,15 +417,14 @@ public sealed class SettingsWindow : Window
 
     private void Gear()
     {
-        ImGui.TextUnformatted("Gear that can be ripped");
+        Title("Gear that can be ripped");
         for (var i = 0; i < 5; ++i)
         {
             if (i > 0)
                 ImGui.SameLine();
             Check(Game.SlotNames[i], ref _config.Slots[i]);
         }
-        ImGui.Separator();
-        ImGui.TextUnformatted("Kinds of rips");
+        Title("Kinds of rips");
         var mix = _config.Mix;
         var all = Math.Max(1, mix.Holes + mix.Slashes + mix.Claws);
         Slider("Holes", ref mix.Holes, 0, 100, $"{mix.Holes * 100 / all}%%");
@@ -410,8 +436,7 @@ public sealed class SettingsWindow : Window
         Slider("Body springs back", ref _config.SpringBack, 0, 1, "How easily skin returns to its natural shape under large rips. Applies after a repair");
         Check("Flatten hair under torn helmets", ref _config.FlatHair, "Uses the version of your hair made for hats, so less of it pokes through.\nLeave this off if part of your head is missing. Applies from the next rip");
         Check("Only rip in combat", ref _config.OnlyInCombat, "Turn off to include falls and other damage");
-        ImGui.Separator();
-        ImGui.TextUnformatted("Repair");
+        Title("Repair");
         if (_config.RepairWithItem && (_config.RepairOnZoneChange || _config.RepairInSanctuary || _config.RepairInOutposts || _config.RepairOnDeath || _config.RepairAfterCombatSeconds > 0))
             Wrapped("To make paying for repairs the only way, turn the other options off.");
         if (_destroyer.Profile.Mode is TriggerMode.Durability)
@@ -423,7 +448,24 @@ public sealed class SettingsWindow : Window
         Check("When I repair the item", ref _config.RepairWithItem, "Repairing an item at a mender or with dark matter fixes that piece.\nThe item has to be below 100% durability, or there is nothing to repair");
         Check("When I die", ref _config.RepairOnDeath, "Also cancels \"Rips when I die\"");
         Slider("After combat", ref _config.RepairAfterCombatSeconds, 0, 600, _config.RepairAfterCombatSeconds == 0 ? "never" : "%d seconds later");
+        if (Switch("Sew rips up by hand", ref _config.Sewing, "Adds a Sewing tab with a small game. How well you sew changes how much damage the piece can take afterwards"))
+        {
+            if (!_config.Sewing)
+                _destroyer.ForgetSeams();
+            _save();
+        }
+        if (_config.Sewing)
+        {
+            ImGui.Indent();
+            Check("Easy sewing", ref _config.EasySewing, "Larger marks, fewer stitches, no clock, and the cloth holds still");
+            Slider("Best seam", ref _config.SewBest, 0, 200, "%d%% harder to rip");
+            Slider("Worst seam", ref _config.SewWorst, 0, 75, "%d%% easier to rip");
+            ImGui.Unindent();
+            if (_config.RepairOnZoneChange || _config.RepairInSanctuary || _config.RepairInOutposts || _config.RepairOnDeath || _config.RepairAfterCombatSeconds > 0)
+                Wrapped("The options above still repair gear for you. Turn them off if you want to sew everything yourself.");
+        }
         ImGui.Separator();
+        Check("Let other plugins tear and repair my gear", ref _config.AllowPlugins, "Only plugins that were made to work with this one do that");
         Check("Allow a full redraw outside combat", ref _config.AllowRedraw, "Used only if the game doesn't show a torn piece by itself. Your character blinks once");
     }
 }

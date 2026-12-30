@@ -60,7 +60,9 @@ Slots are `head`, `body`, `hands`, `legs` and `feet`. Up to 20 rips can be added
 | **Status** | How torn each piece is, buttons to rip and repair, and at the bottom how many rips are pending and what they're waiting for |
 | **Damage** | When rips happen: the default for everyone, and roles or jobs with their own settings |
 | **Gear and repair** | Which gear can be torn, kinds of rips, loose cloth, when a piece is destroyed, and what repairs it |
-| **Other players** | Sharing through sync plugins |
+| **Draw tears** | Tear your gear yourself by drawing on it |
+| **Sewing** | Sew rips up in a small game. Only there with **Sew rips up by hand** turned on in **Gear and repair** |
+| **Sharing** | Sharing through sync plugins |
 | **Moodles** | Statuses that follow the damage |
 
 ## How it works
@@ -179,7 +181,7 @@ Cutting and fitting run in the background to keep the game smooth.
 
 Gear can be repaired when you change zone (on by default), enter a town, enter an outpost, repair the item, die, or some time after combat, and by hand at any time. Healing can take back one rip at a time.
 
-Rips are always applied to the untouched original, so a healed piece looks exactly as it did before. Taking torn gear off doesn't repair it. In durability mode, only repairing the item, or the button and command, fixes a piece. Because the item is still damaged, a piece repaired by hand tears again right away.
+Rips are always applied to the untouched original, so a healed piece looks exactly as it did before. Taking torn gear off doesn't repair it. In durability mode, only repairing the item, or the button and command, fixes a piece. Because the item is still damaged, a piece repaired as a whole tears again right away. Single rips you mend, sew or draw do stay that way until the item is repaired.
 
 Towns and outposts are both places where you get rested experience, which the game calls sanctuaries. It also marks what every zone is for: a sanctuary in the open world is an outpost, and any other, such as a city, an inn or a housing area, is a town. Revenant's Toll is therefore an outpost, because it's part of Mor Dhona.
 
@@ -188,7 +190,7 @@ Towns and outposts are both places where you get rested experience, which the ga
 This plugin sends nothing over the internet itself. Lightless Sync and Sundouleia share files they find in Penumbra's mod folder, so the torn models are kept there, in a folder called `ClothingDamage Files`. Penumbra may list it as **Clothing Damage (torn gear)**. There is nothing in it to enable.
 
 - Players see it if you're paired with them in one of those plugins. They don't need this one.
-- Every update uploads the changed pieces again, so there are at least 3 seconds between updates. You can change that in **Other players**, or turn sharing off. Rips you add by hand don't wait for this.
+- Every update uploads the changed pieces again, so there are at least 3 seconds between updates. You can change that in **Sharing**, or turn sharing off. Rips you add by hand don't wait for this.
 - Files are deleted once they've been unused for a few minutes, or when the plugin next starts. File names tell game clients apart, so running two characters on one PC is fine.
 
 ### 12. Moodles
@@ -206,6 +208,33 @@ Each of these can show one status at a time: the message with the highest percen
 In titles and texts, `{torn}` is the percentage, `{rips}` the number of rips, `{piece}` the piece the message follows, and `{destroyed}` a list of everything that is gone.
 
 Moodles tells statuses apart by an ID and replaces one that has the same ID, so everything that can be followed has its own.
+
+### 13. The picture of your gear
+
+**Draw tears** and **Sewing** show the models you are wearing, drawn by the plugin itself. The colours are made up, one for each slot, because the game's own materials would be far more work to draw. It isn't your character in the game, so it stands still and has no head.
+
+- It's only drawn again when you turn it or something changes, in the background, and less sharply while it moves if your PC would be too slow otherwise.
+- Every pixel remembers which spot on the gear it shows. That is how clicking finds a rip, and how a line you draw ends up in the right place on the real model.
+- Gear made for another race is reshaped the way the game does it, so the pieces fit together.
+
+### 14. Drawing tears
+
+A line drawn on the picture is turned into the same kind of rip as any other: points on the cloth with a width. Slashes and claws are pointed at both ends, holes are as wide as the brush. The piece where the line starts is the one that is torn. You can draw several and tear them in one go, which shares them only once.
+
+Rips drawn by hand don't count towards the number that destroys a piece. Only the cloth that is left does.
+
+### 15. Sewing
+
+It's off until you turn it on. Choose a rip in the picture, and it's laid out flat in its real shape with a mark for every stitch. Click the marks in order, from side to side, while the cloth sways a little more with each stitch. The clock starts with your first stitch.
+
+- Each stitch is worth up to 100 points, depending on how close it is to the middle of its mark. Missing the ring by a lot pricks your finger, which costs 5 points. Stitches you had no time for count as 0.
+- The rip is closed whatever the result. Stopping early leaves it open.
+- 45 points change nothing. From 95, the seam makes the piece as strong as **Best seam** allows (50% by default), and the closer to 0, the weaker, down to **Worst seam** (25%).
+- **Easy sewing** has larger marks, fewer stitches and no clock, and the cloth holds still.
+
+A piece's strength is the average of its last four seams. A piece that is 50% stronger needs 50% more damage for each rip, and the other pieces are ripped as often as before. With **Health level reached**, the marks can't move, so some are skipped instead. With item durability, the piece follows its durability more slowly.
+
+Good seams last until the piece is destroyed, you log out, or the plugin restarts. Repairing the whole piece only takes away bad ones. None of this changes the item itself: its real durability stays as it is.
 
 ### What it reads and writes
 
@@ -239,6 +268,29 @@ If something looks wrong, press **Copy report** in the Status tab and include th
 
 ## For developers
 
+### Using it from another plugin
+
+Everything goes through Dalamud's IPC and only uses types that come with .NET. Slots are `0` to `4` for head, body, hands, legs and feet. Calls work from any thread. Those that change something return whether the request was accepted, and it then happens a moment later. They return `false` if the player turned off **Let other plugins tear and repair my gear**.
+
+| Name | Type | What it does |
+|---|---|---|
+| `ClothingDamage.ApiVersion` | `Func<(int Major, int Minor)>` | The major number changes when something here breaks |
+| `ClothingDamage.IsAllowed` | `Func<bool>` | Whether the player allows changes |
+| `ClothingDamage.GetPiece` | `Func<int slot, (bool Worn, int Rips, float Left, bool Destroyed, float Strength)>` | `Left` is the share of cloth from 0 to 1. `Strength` is 1 without sewing |
+| `ClothingDamage.GetRips` | `Func<int slot, List<List<(Vector3 Point, Vector3 Normal, float Radius)>>>` | The points of every rip, in metres, on the gear's own model |
+| `ClothingDamage.AddRips` | `Func<int slot, int count, int style, bool>` | Random rips, up to 20. Slot `-1` picks by itself. Style is `0` hole, `1` slash, `2` claws, or `-1` for any |
+| `ClothingDamage.AddRip` | `Func<int slot, List<List<(Vector3, Vector3, float)>> cuts, float ragged, bool>` | Exactly this rip, made of one or more cuts. `ragged` is 0 to 1 |
+| `ClothingDamage.MendRips` | `Func<int slot, int count, bool>` | Take back random rips. Slot `-1` means any piece |
+| `ClothingDamage.SewRip` | `Func<int slot, int index, float bonus, bool>` | Close one rip from `GetRips` and change the strength: `0.5` is 50% harder to rip, `-0.25` is 25% easier. Enough to bring a sewing game of your own |
+| `ClothingDamage.Repair` | `Func<int slot, bool>` | Repair a piece, or everything with `-1` |
+| `ClothingDamage.Changed` | `Action<int slot>` (message) | A piece was torn, repaired or changed |
+
+```csharp
+pluginInterface.GetIpcSubscriber<int, int, int, bool>("ClothingDamage.AddRips").InvokeFunc(1, 1, 2); // claw marks on the body
+```
+
+### Building
+
 Building needs the .NET 10 SDK and a Dalamud installation:
 
 ```
@@ -250,12 +302,17 @@ On other systems, add `-p:DalamudLibPath=/path/to/dalamud/` with the slash at th
 | File | Contents |
 |---|---|
 | `Plugin.cs`, `SettingsWindow.cs`, `Config.cs` | Start-up, commands, settings |
+| `SewingTab.cs`, `TearTab.cs`, `Figure.cs`, `Style.cs` | The sewing and drawing tabs, the picture in them, the look of the window |
+| `Ipc.cs` | What other plugins can ask for |
 | `Destroyer.cs` | Turns damage into rips and keeps the character up to date |
 | `Game.cs`, `Moodles.cs` | Everything that talks to the game and to other plugins |
 | `Store.cs` | Where torn models are kept and when they are deleted |
 | `Statuses.cs` | Which Moodles statuses fit the damage |
 | `Core/Health.cs` | The three modes and saving up rips |
 | `Core/Tear.cs`, `Core/Merge.cs` | Rip shapes, cutting, merging |
+| `Core/View.cs` | Drawing the picture of the gear, and finding what was clicked |
+| `Core/Stroke.cs` | Turning drawn lines into rips |
+| `Core/Sewing.cs` | The sewing game, and how strong seams are |
 | `Core/Loose.cs` | Finding cloth that would fall off |
 | `Core/Body.cs`, `Core/Garment.cs` | Fitting the body, putting a torn piece together |
 | `Core/Reshape.cs`, `Core/Joint.cs` | Converting the body between races, closing gaps at elbows and knees |

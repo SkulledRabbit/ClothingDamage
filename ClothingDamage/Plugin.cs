@@ -1,4 +1,5 @@
 using Dalamud.Game.Command;
+using Dalamud.Interface.Textures;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
@@ -25,6 +26,8 @@ public sealed class Plugin : IDalamudPlugin
     private readonly WindowSystem _windows = new("ClothingDamage");
     private readonly Destroyer _destroyer;
     private readonly SettingsWindow _settings;
+    private readonly Figure _figure;
+    private readonly Ipc _ipc;
 
     public Plugin()
     {
@@ -32,7 +35,9 @@ public sealed class Plugin : IDalamudPlugin
         config.Fill();
         var game = new Game(Interface, Objects, Data, Log);
         _destroyer = new Destroyer(config, game, new Moodles(Interface, Objects, Log), Framework, Objects, Client, Condition, Log, Interface.GetPluginConfigDirectory());
-        _settings = new SettingsWindow(config, _destroyer, game, Data, Textures, () => Interface.SavePluginConfig(config));
+        _ipc = new Ipc(Interface, config, _destroyer, Framework, Log);
+        _figure = new Figure(_destroyer, (w, h, p) => Textures.CreateFromRaw(RawImageSpecification.Rgba32(w, h), p, "Clothing Damage picture"), Log);
+        _settings = new SettingsWindow(config, _destroyer, _figure, game, Data, Textures, () => Interface.SavePluginConfig(config));
         _windows.AddWindow(_settings);
         Interface.UiBuilder.Draw += _windows.Draw;
         Interface.UiBuilder.OpenConfigUi += _settings.Toggle;
@@ -73,6 +78,8 @@ public sealed class Plugin : IDalamudPlugin
         Interface.UiBuilder.OpenConfigUi -= _settings.Toggle;
         Interface.UiBuilder.OpenMainUi -= _settings.Toggle;
         _windows.RemoveAllWindows();
+        _ipc.Dispose();
+        _figure.Dispose();
         _destroyer.Dispose();
     }
 }

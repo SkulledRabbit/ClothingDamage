@@ -24,6 +24,8 @@ public sealed class Rip
     public List<List<(Vector3 Point, Vector3 Normal, float Radius)>> More = [];
     public float Rough = 0.5f, Detail = 0.013f, Depth = 0.04f;
     public int Seed;
+    /// <summary> Placed by hand or by another plugin. These don't count towards the number that destroys a piece. </summary>
+    public bool Drawn;
 }
 
 /// <summary> Signed distance to a rip. Negative means torn away. Growing a rip only ever lowers it. </summary>

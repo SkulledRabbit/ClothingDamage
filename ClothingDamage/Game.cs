@@ -170,7 +170,7 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
     }
 
     /// <summary> Attributes of a slot's model that the game has switched off at the moment. </summary>
-    private static unsafe HashSet<string> HiddenAttributes(nint player, int slot)
+    public static unsafe HashSet<string> HiddenAttributes(nint player, int slot)
     {
         HashSet<string> r = [];
         var h = GetHuman(player);
@@ -203,6 +203,22 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
             var main = GameMain.Instance();
             return t == null || main == null ? Sanctuary.None : SanctuaryWatch.Kind(t->InSanctuary, (byte)main->CurrentTerritoryIntendedUseId);
         }
+    }
+
+    /// <summary> The bare body of a slot with nothing in it, or null if the game doesn't show that slot. </summary>
+    public (BareModel Model, ushort Wearer, string Shapes, IReadOnlyDictionary<string, string> Bones)? BareSlot(nint player, int slot)
+    {
+        if (slot == 0 || !HasModel(player, slot))
+            return null;
+        var wearer = Race(player);
+        return BodyFile(wearer, slot) is { } b
+            ? (b, wearer, pi.GetIpcSubscriber<string, string>("Penumbra.ResolvePlayerPath").InvokeFunc("chara/xls/boneDeformer/human.pbd"), BoneParents(player)) : null;
+    }
+
+    public static unsafe bool HasModel(nint player, int slot)
+    {
+        var h = GetHuman(player);
+        return h != null && slot < h->SlotCount && h->Models != null && h->Models[slot] != null;
     }
 
     // The races the game falls back to when one has no model of its own.
@@ -281,13 +297,17 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
     public Reshape? ReshapeFor(Source s, BareModel body) => ReshapeFor(s, body.Race);
 
     /// <summary> Safe on any thread. Null if something made for this race already has the gear's shape, or if the conversion isn't known. </summary>
-    public Reshape? ReshapeFor(Source s, ushort race)
+    public Reshape? ReshapeFor(Source s, ushort race) => race == s.Race.Gear ? null : Between(s.Shapes, race, s.Race.Gear, s.Race.Wearer, s.Bones);
+
+    /// <summary> Safe on any thread. What the game does to a model made for one race when another wears it, or null for nothing. </summary>
+    public Reshape? Worn(string shapes, ushort race, ushort wearer, IReadOnlyDictionary<string, string> bones)
+        => race == wearer ? null : Between(shapes, race, wearer, wearer, bones);
+
+    private Reshape? Between(string shapes, ushort race, ushort goal, ushort wearer, IReadOnlyDictionary<string, string> bones)
     {
-        if (race == s.Race.Gear)
-            return null;
-        if (_shapes is not { } known || known.Path != s.Shapes)
-            _shapes = known = (s.Shapes, new RaceShapes(Load(s.Shapes)));
-        return Reshape.Between(known.Shapes, race, s.Race.Gear, s.Race.Wearer, s.Bones);
+        if (_shapes is not { } known || known.Path != shapes)
+            _shapes = known = (shapes, new RaceShapes(Load(shapes)));
+        return Reshape.Between(known.Shapes, race, goal, wearer, bones);
     }
 
     /// <summary> Safe on any thread. </summary>

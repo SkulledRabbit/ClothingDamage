@@ -44,7 +44,8 @@ public sealed class Profile
             : (Math.Clamp(StepPercent, 1, 100), Math.Clamp(StepPercent, 1, 100));
 
     /// <summary> How many rips a piece should have at this durability, from 0 to 1. </summary>
-    public int RipsAt(float durability) => Math.Clamp((int)((1 - durability) * RipsToDestroy + 1e-3f), 0, RipsToDestroy);
+    /// <param name="strength"> Compared to gear that was never sewn. </param>
+    public int RipsAt(float durability, float strength = 1) => Math.Clamp((int)((1 - durability) / strength * RipsToDestroy + 1e-3f), 0, RipsToDestroy);
 
     public string Describe()
     {
@@ -90,7 +91,7 @@ public sealed class HealthTracker(Random? random = null)
     private (int, int) _range;
     private double _next;
     private uint _hp, _max;
-    private double _lost, _healed;
+    private double _lost, _healed, _marks;
     private int _mark;
 
     /// <summary> Progress towards the next rip, from 0 to 1. </summary>
@@ -99,7 +100,7 @@ public sealed class HealthTracker(Random? random = null)
     /// <summary> Progress towards the next rip healing takes away, from 0 to 1. </summary>
     public float HealProgress { get; private set; }
 
-    public void Reset() => (_hp, _max, _lost, _healed, _mark, _next, Progress, HealProgress) = (0, 0, 0, 0, 0, 0, 0, 0);
+    public void Reset() => (_hp, _max, _lost, _healed, _marks, _mark, _next, Progress, HealProgress) = (0, 0, 0, 0, 0, 0, 0, 0, 0);
 
     /// <summary> Decide how much health the next step takes. </summary>
     private void Draw((int Low, int High) range)
@@ -109,7 +110,8 @@ public sealed class HealthTracker(Random? random = null)
     }
 
     /// <summary> Feed the current health and get how many damage and healing steps were crossed. </summary>
-    public (int Hurt, int Healed) Update(uint hp, uint max, Profile p)
+    /// <param name="share"> How much of the damage counts. Less than 1 when the gear was sewn well. </param>
+    public (int Hurt, int Healed) Update(uint hp, uint max, Profile p, float share = 1)
     {
         if (max == 0)
             return (0, 0);
@@ -148,11 +150,15 @@ public sealed class HealthTracker(Random? random = null)
             Progress = (float)Math.Clamp(level - _mark, 0, 1);
             var n = Math.Max(0, at - _mark);
             _mark += n;
-            return (n, healed);
+            // Marks are fixed, so sewn gear skips some instead.
+            _marks += n * share;
+            var count = (int)(_marks + 1e-4);
+            _marks = Math.Max(0, _marks - count);
+            return (count, healed);
         }
 
         if (hp < before)
-            _lost += (before - hp) / (double)max;
+            _lost += (before - hp) / (double)max * share;
         if (_next <= 0 || _range != p.Range)
             Draw(p.Range);
         var steps = 0;

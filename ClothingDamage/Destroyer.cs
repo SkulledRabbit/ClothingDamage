@@ -54,7 +54,12 @@ public sealed class Destroyer : IDisposable
     private readonly Dictionary<(int Slot, uint Equipped, ushort Race), Slot> _wardrobe = [];
     // Pairs that couldn't be fitted together, so that it isn't tried over and over.
     private readonly HashSet<(uint, uint)> _apart = [];
-    private readonly Queue<(int? Slot, RipStyle? Style)> _pending = [];      // null means random
+    private readonly Queue<(int? Slot, RipStyle? Style, Rip? Own)> _pending = [];      // null means random
+    // Particular rips to take back.
+    private readonly List<(Slot Slot, Rip Rip)> _close = [];
+    private readonly Seams _seams = new();
+    // How many rips fewer than its durability asks for a piece has, because of sewing or tearing by hand.
+    private readonly Dictionary<(int, uint), int> _offset = [];
     private readonly (uint Item, float Durability)?[] _worn = new (uint, float)?[5];
     private int _heal;
     private Task<Action>? _job;
@@ -112,6 +117,7 @@ public sealed class Destroyer : IDisposable
     private void LoggedOut(int _, int __)
     {
         Repair();
+        _seams.Clear();
         Health.Reset();
         _moodles.Forget();
         Array.Clear(_worn);
@@ -120,9 +126,101 @@ public sealed class Destroyer : IDisposable
     public void AddRips(int count, int? slot = null, RipStyle? style = null, bool byHand = false)
     {
         for (var i = 0; i < count && _pending.Count < 100; ++i)
-            _pending.Enqueue((slot, style));
+            _pending.Enqueue((slot, style, null));
         _byHand |= byHand;
     }
+
+    /// <summary> The rips of a slot changed, or something else is worn in it. </summary>
+    public event Action<int>? Changed;
+
+    /// <summary> Add exactly this rip. </summary>
+    public void AddRip(int slot, Rip rip)
+    {
+        if (_pending.Count < 100)
+            _pending.Enqueue((slot, null, rip));
+        _byHand = true;
+    }
+
+    /// <summary> Take back one particular rip. </summary>
+    public bool Close(int slot, Rip rip)
+    {
+        var s = Slots[slot];
+        if (!s.Rips.Contains(rip) || Closing(rip))
+            return false;
+        _close.Add((s, rip));
+        _byHand = true;
+        return true;
+    }
+
+    public bool Closing(Rip rip) => _close.Any(c => c.Rip == rip);
+
+    /// <summary> Take back random rips, from one piece or from all of them. Returns how many. </summary>
+    public int CloseRandom(int count, int? slot = null)
+    {
+        var all = Enumerable.Range(0, 5).Where(i => slot == null || slot == i).SelectMany(i => Slots[i].Rips.Where(r => !Closing(r)).Select(r => (Slot: i, Rip: r))).ToArray();
+        _rng.Shuffle(all);
+        return all.Take(Math.Max(0, count)).Count(r => Close(r.Slot, r.Rip));
+    }
+
+    /// <summary> Close a rip with a seam that changes how much the piece can take. </summary>
+    /// <param name="bonus"> 0.5 for half as much more, negative for less. </param>
+    public bool Sew(int slot, Rip rip, float bonus)
+    {
+        if (!Close(slot, rip))
+            return false;
+        // With durability, only this rip should go now. The new strength counts for what is lost from here on.
+        int Asked() => _worn[slot] is { } w ? Profile.RipsAt(w.Durability, Strength(slot)) : 0;
+        var before = Asked();
+        _seams.Add(slot, Slots[slot].Equipped, bonus);
+        Shift(slot, Asked() - before);
+        return true;
+    }
+
+    /// <summary> How much damage it takes to rip this piece, compared to normal. </summary>
+    public float Strength(int slot) => _seams.Strength(slot, Slots[slot].Equipped);
+
+    public void ForgetSeams() => _seams.Clear();
+
+    private void Shift(int slot, int by)
+    {
+        var key = (slot, Slots[slot].Equipped);
+        if (FollowsItems && by != 0)
+            _offset[key] = _offset.GetValueOrDefault(key) + by;
+    }
+
+    /// <summary> What to draw for a slot. </summary>
+    /// <param name="Fit"> Finds how it's reshaped when worn. Can take a while, so not for the framework thread. </param>
+    public sealed record Look(int Slot, string Path, HashSet<string> Hidden, IReadOnlyList<Rip> Rips, Func<Reshape?> Fit)
+    {
+        public bool Same(Look? o) => o != null && o.Path == Path && ReferenceEquals(o.Rips, Rips) && o.Hidden.SetEquals(Hidden);
+    }
+
+    private static readonly List<Rip> NoRips = [];
+
+    /// <summary> Everything worn right now, with null for slots that show nothing. Null as a whole while clothes are changing. </summary>
+    public Look?[]? Looks()
+    {
+        if (_objects.LocalPlayer is not { } me || !Game.Ready(me.Address) || DateTime.UtcNow - _changed < TimeSpan.FromSeconds(0.5) || Game.Loading(me.Address))
+            return null;
+        var r = new Look?[5];
+        for (var i = 0; i < 5; ++i)
+        {
+            var s = Slots[i];
+            if (s.Equipped != Game.Equipped(me.Address, i))
+                return null;
+            if ((s.Equipped & 0xFFFF) == 0)
+            {
+                if (_game.BareSlot(me.Address, i) is { } b)
+                    r[i] = new Look(i, b.Model.Path, [], NoRips, () => _game.Worn(b.Shapes, b.Model.Race, b.Wearer, b.Bones));
+                continue;
+            }
+            if (Usable(me.Address, i) && s.Source is { } source && Game.HasModel(me.Address, i))
+                r[i] = new Look(i, s.File ?? source.ActualPath, Game.HiddenAttributes(me.Address, i), s.Rips, () => _game.Worn(source.Shapes, source.Race.Gear, source.Race.Wearer, source.Bones));
+        }
+        return r;
+    }
+
+    public byte[] Load(string path) => _game.Load(path);
 
     /// <summary> Take some rips back, one random torn piece at a time. </summary>
     public void Mend(int count, bool byHand = false)
@@ -179,6 +277,7 @@ public sealed class Destroyer : IDisposable
         {
             Fail("Update failed", e);
             _pending.Clear();
+            _close.Clear();
             _heal = 0;
         }
     }
@@ -203,7 +302,8 @@ public sealed class Destroyer : IDisposable
         }
 
         var p = Profile;
-        var (hurt, healed) = Health.Update(player.CurrentHp, player.MaxHp, p);
+        var (hurt, healed) = Health.Update(player.CurrentHp, player.MaxHp, p, Seams.Share(Enumerable.Range(0, 5)
+            .Where(i => _config.Slots[i] && !Slots[i].Destroyed && Slots[i].Problem == null && (Slots[i].Equipped & 0xFFFF) != 0).Select(i => ((float)Weight[i], Strength(i)))));
         var dead = player.CurrentHp == 0;
         var died = dead && !_dead;
         _dead = dead;
@@ -235,6 +335,8 @@ public sealed class Destroyer : IDisposable
             var now = Game.Durability(i);
             if (_config.RepairWithItem && !FollowsItems && now is { } n && _worn[i] is { } w && n.Item == w.Item && n.Durability > w.Durability + 0.001f)
                 RepairSlot(i);
+            if (now is { } x && _worn[i] is { } y && (x.Item != y.Item || x.Durability > y.Durability + 0.001f))
+                _offset.Remove((i, Slots[i].Equipped));
             if (now != null)
                 _worn[i] = now;
         }
@@ -274,6 +376,7 @@ public sealed class Destroyer : IDisposable
             }
             Slots[i] = old ?? new Slot { Equipped = now };
             ++_generation;
+            Changed?.Invoke(i);
         }
         _race = race;
         if (changed)
@@ -346,7 +449,7 @@ public sealed class Destroyer : IDisposable
     /// </summary>
     private bool Settled(nint player)
     {
-        if (_pending.Count == 0 && _heal == 0 && !FollowsItems && !Partners.Any(p => OutOfStep(p, player)))
+        if (_pending.Count == 0 && _heal == 0 && _close.Count == 0 && !FollowsItems && !Partners.Any(p => OutOfStep(p, player)))
             return true;
         var since = DateTime.UtcNow - _changed;
         for (var i = 0; i < 5; ++i)
@@ -356,7 +459,7 @@ public sealed class Destroyer : IDisposable
         return since > TimeSpan.FromSeconds(0.5) && (!Game.Loading(player) || since > TimeSpan.FromSeconds(3));
     }
 
-    public int Pending => _pending.Count + _making;
+    public int Pending => _pending.Count + _close.Count + _making;
 
     /// <summary> What is happening with rips that aren't visible yet, or why they have to wait. </summary>
     public string Progress { get; private set; } = "";
@@ -366,7 +469,7 @@ public sealed class Destroyer : IDisposable
     /// <summary> Work on the next rips if nothing stands in the way. </summary>
     private void Next(nint player)
     {
-        var asked = _pending.Count > 0 || _heal > 0;
+        var asked = _pending.Count > 0 || _heal > 0 || _close.Count > 0;
         var left = Pause - (DateTime.UtcNow - _lastBuild).TotalSeconds;
         if (_job != null)
             Progress = "Tearing cloth";
@@ -407,22 +510,28 @@ public sealed class Destroyer : IDisposable
         }
     }
 
-    private int Pick(IEnumerable<int> options)
+    /// <param name="damage"> Well sewn pieces are damaged less often. </param>
+    private int Pick(IEnumerable<int> options, bool damage = false)
     {
-        var all = options.SelectMany(i => Enumerable.Repeat(i, Weight[i])).ToList();
-        return all.Count == 0 ? -1 : all[_rng.Next(all.Count)];
+        var all = options.Select(i => (Slot: i, Weight: Weight[i] / (damage ? Strength(i) : 1))).ToList();
+        var at = _rng.NextSingle() * all.Sum(a => a.Weight);
+        foreach (var (slot, weight) in all)
+            if ((at -= weight) < 0)
+                return slot;
+        return all.Count == 0 ? -1 : all[^1].Slot;
     }
 
     private sealed record Work(int Index, Slot Slot, string File)
     {
         public readonly List<RipStyle?> Add = [];
+        public readonly List<Rip> Own = [], Close = [];
         public int Heal;
         public int? Target;
         // The gear to fit this together with, if any.
         public Slot? Partner;
         // An earlier try in the same go, whose rips are kept.
         public Result? Before;
-        public bool OnlyRefit => Add.Count == 0 && Heal == 0 && Target == null;
+        public bool OnlyRefit => Add.Count == 0 && Own.Count == 0 && Close.Count == 0 && Heal == 0 && Target == null;
     }
 
     private void StartJob(nint player)
@@ -432,31 +541,46 @@ public sealed class Destroyer : IDisposable
         Work For(int i) => plan.TryGetValue(i, out var w) ? w : plan[i] = new Work(i, Slots[i], Store.NewFile(Game.SlotNames[i], mods));
 
         var profile = Profile.Clone();
-        if (Active && profile.Mode is TriggerMode.Durability)
+        _byHand = false;
+        while (_pending.TryDequeue(out var wanted))
+        {
+            var i = Pick(Enumerable.Range(0, 5).Where(k => (wanted.Slot is { } w ? w == k : _config.Slots[k]) && !Slots[k].Destroyed && Usable(player, k)), wanted.Slot == null);
+            if (i < 0)
+                continue;
+            if (wanted.Own is { } own)
+                For(i).Own.Add(own);
+            else
+                For(i).Add.Add(wanted.Style);
+            Shift(i, -1);
+        }
+        foreach (var (slot, rip) in _close)
+        {
+            // The piece may have been taken off or repaired since.
+            var i = Array.IndexOf(Slots, slot);
+            if (i < 0 || !slot.Rips.Contains(rip))
+                continue;
+            For(i).Close.Add(rip);
+            Shift(i, 1);
+        }
+        _close.Clear();
+        for (; _heal > 0; --_heal)
+        {
+            var i = Pick(Enumerable.Range(0, 5).Where(k => Slots[k].Rips.Count > (plan.GetValueOrDefault(k) is { } w ? w.Heal + w.Close.Count : 0)));
+            if (i < 0)
+                break;
+            ++For(i).Heal;
+            Shift(i, 1);
+        }
+        if (FollowsItems)
             for (var i = 0; i < 5; ++i)
             {
                 if (!_config.Slots[i] || _worn[i] is not { } worn)
                     continue;
-                var want = profile.RipsAt(worn.Durability);
+                var want = Math.Clamp(profile.RipsAt(worn.Durability, Strength(i)) - _offset.GetValueOrDefault((i, Slots[i].Equipped)), 0, 200);
                 var s = Slots[i];
-                if (want != s.Rips.Count && !(s.Destroyed && want > s.Rips.Count) && Usable(player, i))
+                if ((want != s.Rips.Count || plan.ContainsKey(i)) && !(s.Destroyed && want > s.Rips.Count) && Usable(player, i))
                     For(i).Target = want;
             }
-
-        _byHand = false;
-        while (_pending.TryDequeue(out var wanted))
-        {
-            var i = Pick(Enumerable.Range(0, 5).Where(k => (wanted.Slot is { } w ? w == k : _config.Slots[k]) && !Slots[k].Destroyed && Usable(player, k)));
-            if (i >= 0)
-                For(i).Add.Add(wanted.Style);
-        }
-        for (; _heal > 0; --_heal)
-        {
-            var i = Pick(Enumerable.Range(0, 5).Where(k => Slots[k].Rips.Count > (plan.GetValueOrDefault(k)?.Heal ?? 0)));
-            if (i < 0)
-                break;
-            ++For(i).Heal;
-        }
         _heal = 0;
         // Look at the pieces beneath gloves and boots here, because it can't be done in the background.
         var pairs = Partners.Where(p => (plan.ContainsKey(p.Under) || plan.ContainsKey(p.Over) || OutOfStep(p, player)) && Slots[p.Under].Equipped != 0)
@@ -465,7 +589,7 @@ public sealed class Destroyer : IDisposable
             return;
 
         _lastBuild = DateTime.UtcNow;
-        _making = plan.Values.Sum(w => w.Add.Count);
+        _making = plan.Values.Sum(w => w.Add.Count + w.Own.Count + w.Close.Count);
         var generation = _generation;
         var destroyedAt = _config.DestroyedAtPercent / 100f;
         var release = _config.SpringBack;
@@ -482,7 +606,7 @@ public sealed class Destroyer : IDisposable
                 limbs[p.Under] = p.Possible && (slots[p.Under].HasLimbs ?? HasLimbs(slots[p.Under]));
                 // Guess how it will turn out, so that most of the time nothing has to be made twice.
                 Slot u = slots[p.Under], o = slots[p.Over];
-                var likely = limbs[p.Under] && !u.Destroyed && !o.Destroyed && (o.Rips.Count > 0 || plan.TryGetValue(p.Over, out var w) && (w.Add.Count > 0 || w.Target > 0));
+                var likely = limbs[p.Under] && !u.Destroyed && !o.Destroyed && (o.Rips.Count > 0 || plan.TryGetValue(p.Over, out var w) && (w.Add.Count > 0 || w.Own.Count > 0 || w.Target > 0));
                 foreach (var (i, partner) in new[] { (p.Under, p.Over), (p.Over, p.Under) })
                     if (plan.TryGetValue(i, out var work))
                         work.Partner = likely ? slots[partner] : null;
@@ -553,15 +677,21 @@ public sealed class Destroyer : IDisposable
             garment.DropLoose = loose;
             // Durability has to match exactly. Otherwise a few extra rips are allowed, because the last bits can be stubborn.
             var most = work.Target != null ? profile.RipsToDestroy : profile.RipsToDestroy * 3 / 2 + 1;
-            bool Gone() => rips.Count >= most || garment.Remaining <= destroyedAt;
+            // Those drawn by hand can be tiny, so only what is left counts for them.
+            int Usual() => rips.Count(r => !r.Drawn);
+            bool Gone() => Usual() >= most || garment.Remaining <= destroyedAt;
 
+            var closed = rips.RemoveAll(work.Close.Contains);
             garment.SetRips(rips);
-            var remove = work.Target is { } t ? Math.Max(0, rips.Count - t) : work.Heal;
-            var add = work.Target is { } u ? Math.Max(0, u - rips.Count) : work.Add.Count;
-            if (remove > 0)
+            var remove = work.Target is { } t ? Math.Max(0, rips.Count + work.Own.Count - t) : work.Heal;
+            var add = work.Target is { } u ? Math.Max(0, u - rips.Count - work.Own.Count) : work.Add.Count;
+            if (remove > 0 || closed > 0)
             {
-                rips.RemoveRange(rips.Count - Math.Min(remove, rips.Count), Math.Min(remove, rips.Count));
-                garment.SetRips(rips);
+                if (remove > 0)
+                {
+                    rips.RemoveRange(rips.Count - Math.Min(remove, rips.Count), Math.Min(remove, rips.Count));
+                    garment.SetRips(rips);
+                }
                 // A destroyed piece comes back with the last rips that used it up.
                 while (work.Target == null && rips.Count > 0 && Gone())
                 {
@@ -570,9 +700,17 @@ public sealed class Destroyer : IDisposable
                 }
             }
             var gone = work.OnlyRefit ? work.Before?.Destroyed ?? slot.Destroyed : rips.Count > 0 && Gone();
+            foreach (var own in work.Own)
+            {
+                if (gone)
+                    break;
+                rips.Add(own);
+                garment.SetRips(rips);
+                gone = Gone();
+            }
             for (var i = 0; i < add && !gone; ++i)
             {
-                if (garment.NextRip(rng, rips.Count, profile.RipsToDestroy, destroyedAt, profile.SizeFactor,
+                if (garment.NextRip(rng, Usual(), profile.RipsToDestroy, destroyedAt, profile.SizeFactor,
                         (i < work.Add.Count ? work.Add[i] : null) ?? mix.Pick(rng)) is { } rip)
                 {
                     rips.Add(rip);
@@ -616,6 +754,9 @@ public sealed class Destroyer : IDisposable
                 LastError = $"{Game.SlotNames[r.Index]}: {r.Problem}";
             if (r.File != old)
                 r.Slot.WaitFrames = 0;
+            if (r.Destroyed)
+                _seams.Forget(r.Index, r.Slot.Equipped);
+            Changed?.Invoke(r.Index);
         }
         foreach (var p in Partners)
             if (results.Any(r => r.Problem != null && (r.Index == p.Under || r.Index == p.Over)))
@@ -694,8 +835,11 @@ public sealed class Destroyer : IDisposable
     {
         ++_generation;
         _wardrobe.Remove((i, Slots[i].Equipped, _race));
+        _offset.Remove((i, Slots[i].Equipped));
+        _seams.Repaired(i, Slots[i].Equipped);
         if (Reset(i))
             Publish();
+        Changed?.Invoke(i);
     }
 
     /// <summary> With durability, only repairing the item itself counts. </summary>
@@ -709,6 +853,9 @@ public sealed class Destroyer : IDisposable
     {
         ++_generation;
         _pending.Clear();
+        _close.Clear();
+        _offset.Clear();
+        _seams.Repaired();
         _heal = 0;
         Batch.Flush();
         _wardrobe.Clear();
@@ -720,6 +867,8 @@ public sealed class Destroyer : IDisposable
             return;
         try { Publish(); }
         catch (Exception e) { Fail("Repairing failed", e); }
+        for (var i = 0; i < 5; ++i)
+            Changed?.Invoke(i);
     }
 
     public string Report()
@@ -734,7 +883,7 @@ public sealed class Destroyer : IDisposable
         for (var i = 0; i < 5; ++i)
         {
             var s = Slots[i];
-            lines.Add($"{Game.SlotNames[i]}: e{Game.Equipped(p, i) & 0xFFFF:D4}, durability {(_worn[i] is { } w ? $"{w.Durability:P1}" : "?")}, {s.Rips.Count} rips{(s.Garment != null ? $" ({s.Garment.Vertices} vertices, merged {s.Garment.Merged}x)" : "")}, {s.Remaining:P0} left{(s.Destroyed ? ", destroyed" : "")}{(s.TuckedWith != 0 ? ", fitted together" : "")}, built in {s.BuildMs} ms, {(s.Reload.Length > 0 ? s.Reload : "no reload yet")}{(s.Garment != null ? $", squeeze {s.Garment.Squeeze * 1000:F1} mm" : "")}{(s.Problem != null ? $", problem: {s.Problem}" : "")}");
+            lines.Add($"{Game.SlotNames[i]}: e{Game.Equipped(p, i) & 0xFFFF:D4}, durability {(_worn[i] is { } w ? $"{w.Durability:P1}" : "?")}, {s.Rips.Count} rips{(s.Garment != null ? $" ({s.Garment.Vertices} vertices, merged {s.Garment.Merged}x)" : "")}, {s.Remaining:P0} left, strength {Strength(i):P0}{(s.Destroyed ? ", destroyed" : "")}{(s.TuckedWith != 0 ? ", fitted together" : "")}, built in {s.BuildMs} ms, {(s.Reload.Length > 0 ? s.Reload : "no reload yet")}{(s.Garment != null ? $", squeeze {s.Garment.Squeeze * 1000:F1} mm" : "")}{(s.Problem != null ? $", problem: {s.Problem}" : "")}");
             if (s.Source != null)
                 lines.Add($"    {s.Source.GamePath} | {Path.GetFileName(s.Source.ActualPath)} | bodies: {string.Join(", ", s.Source.Bodies.Select(b => $"{Path.GetFileName(b.Path)} (c{b.Race:D4})"))} | hidden: {(s.Source.Hidden.Count == 0 ? "none" : string.Join(", ", s.Source.Hidden.Select(h => $"{Path.GetFileName(h.Model.Path)} (c{h.Model.Race:D4}) [{string.Join(" ", h.Attributes)}]")))}");
         }

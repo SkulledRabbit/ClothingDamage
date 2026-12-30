@@ -269,7 +269,7 @@ public sealed partial class Garment
                         continue;
                     var thick = width * Between(0.8f, 1.2f);
                     // Pointed at both ends and widest a little before the middle.
-                    cuts.Add(line.Select((p, i) => (p.At, p.Normal, thick * MathF.Max(0.12f, MathF.Pow(MathF.Sin(MathF.PI * MathF.Pow(i / (line.Count - 1f), 0.8f)), 0.7f)))).ToList());
+                    cuts.Add(line.Select((p, i) => (p.At, p.Normal, thick * MathF.Max(0.12f, MathF.Pow(MathF.Max(0, MathF.Sin(MathF.PI * MathF.Pow(i / (line.Count - 1f), 0.8f))), 0.7f)))).ToList());
                 }
                 if (cuts.Count >= 3)
                     return new Rip { Seed = rng.Next(1, 100000), Rough = 0.45f, Detail = 0.009f, Path = cuts[0], More = cuts.Skip(1).ToList() };

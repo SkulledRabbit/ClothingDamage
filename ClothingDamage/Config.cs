@@ -49,6 +49,14 @@ public sealed class Config : IPluginConfiguration
     public bool Share = true;
     public float ShareSeconds = 3;
     public List<Message> Messages = [];
+    /// <summary> Rips can be sewn up by hand, and how well that goes changes how much the piece can take. </summary>
+    public bool Sewing;
+    public bool EasySewing;
+    /// <summary> The most a seam can add to or take away from what a piece can take, in percent. </summary>
+    public int SewBest = 50, SewWorst = 25;
+    public bool Highlight = true;
+    /// <summary> Let other plugins tear and repair gear. </summary>
+    public bool AllowPlugins = true;
 
     /// <summary> Settings from before the plugin was renamed. </summary>
     public static Config? FromOldName(FileInfo now)

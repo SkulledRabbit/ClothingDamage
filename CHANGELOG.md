@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0.0
+- **Sewing.** Turn on **Sew rips up by hand** in **Gear and repair** for a new tab with a small sewing game. A good seam makes the piece harder to rip from then on, and a poor one easier.
+- **Draw tears.** A new tab where you draw slashes, claw marks and holes onto your gear yourself.
+- Both show a picture of the gear you're wearing, torn as it is now, that you can turn and zoom. Look at everything or one piece, and turn the outlines around rips on or off.
+- New look for the whole window.
+- Other plugins can tear, mend and sew your gear, and see how torn it is. You can turn that off.
+- **Mend one rip** now takes back any random rip instead of the newest one of a random piece.
+- With item durability, rips you add or mend by hand now stay that way until you repair the item. **Repair everything** still only lasts until the next check.
+- Fixed: one end of each claw mark was cut off instead of pointed.
+
 ## 0.8.2.0
 - Fixed: on outfits with a lining or several layers, an inner layer came through the outer one in blocky patches around rips.
 

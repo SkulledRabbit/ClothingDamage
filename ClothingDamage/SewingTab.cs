@@ -1,0 +1,239 @@
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
+using ClothingDamage.Core;
+using static ClothingDamage.Style;
+
+namespace ClothingDamage;
+
+/// <summary> Pick a rip on the picture, then sew it up. </summary>
+public sealed class SewingTab(Config config, Destroyer destroyer, Figure figure, Action save)
+{
+    private static readonly (int?, string)[] Views = [(null, "All"), (0, "Head"), (1, "Body"), (2, "Hands"), (3, "Legs"), (4, "Feet")];
+    private static readonly string[] Praise = ["Poor", "Rough", "Good", "Flawless"];
+
+    private int _slot = -1;
+    private Rip? _rip;
+    private SewingGame? _game;
+    private string _result = "";
+    private Vector4 _resultColor;
+    private bool _back;
+
+    /// <summary> The pieces to choose from, for the picture. </summary>
+    public static void ChooseView(Figure figure)
+    {
+        var only = figure.Only;
+        if (Choice("view", ref only, Views))
+            figure.Only = only;
+    }
+
+    public void Draw()
+    {
+        if (_rip != null && !destroyer.Slots[_slot].Rips.Contains(_rip))
+        {
+            // Repaired some other way, or by the seam that was just finished.
+            _rip = null;
+            if (_game is { Finished: false })
+                _game = null;
+        }
+        if (_game != null)
+            Play(_game);
+        else
+            Overview();
+    }
+
+    private void Overview()
+    {
+        var room = ImGui.GetContentRegionAvail();
+        var side = 250 * U;
+        ChooseView(figure);
+        (figure.Highlight, figure.Chosen) = (config.Highlight, _rip);
+        var high = ImGui.GetContentRegionAvail().Y - ImGui.GetTextLineHeight() - 8 * U;
+        using (ImRaii.Group())
+        {
+            var (mouse, clicked) = figure.Draw(new Vector2(room.X - side - 10 * U, high), true);
+            if (mouse is { } m && figure.RipAt(m) is { } on)
+            {
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                if (clicked)
+                    (_slot, _rip, _result) = (on.Piece.Slot, on.Piece.Rips[on.Rip], "");
+            }
+            else if (clicked)
+                _rip = null;
+            ImGui.TextColored(Dim, "Click a rip to choose it. Drag to turn, scroll to zoom.");
+        }
+        ImGui.SameLine(0, 10 * U);
+        using var panel = ImRaii.Child("side", new Vector2(side, high), true);
+        if (!panel)
+            return;
+
+        if (Switch("Show rips", ref config.Highlight, "Outline every rip in the picture"))
+            save();
+        if (ImGui.Button(_back ? "See the front" : "See the back", new Vector2(-1, 0)))
+        {
+            _back = !_back;
+            figure.Face(_back);
+        }
+
+        Title("Chosen rip");
+        if (_rip != null)
+        {
+            Say($"{Game.SlotNames[_slot]}{(destroyer.Slots[_slot].Destroyed ? ", destroyed" : "")}", Text);
+            using (ImRaii.Disabled(destroyer.Closing(_rip)))
+                if (Main("Sew it up", new Vector2(-1, 0)))
+                    Start();
+        }
+        else if (destroyer.Slots.Any(s => s.Rips.Count > 0))
+            Say("None. Click one in the picture, or take the next one:");
+        else
+            Say("Nothing is torn right now.");
+        using (ImRaii.Disabled(destroyer.Slots.All(s => s.Rips.Count == 0)))
+        {
+            if (ImGui.Button("Choose the next rip", new Vector2(-1, 0)))
+                ChooseNext();
+            if (ImGui.Button("Repair a random rip", new Vector2(-1, 0)))
+                destroyer.CloseRandom(1, figure.Only);
+            Tip("Closes one without sewing. The piece doesn't get any stronger or weaker.\nOnly picks from the piece you're looking at");
+        }
+        if (_result.Length > 0)
+            Say(_result, _resultColor);
+        else if (destroyer.Pending > 0)
+            Say($"{(destroyer.Progress.Length > 0 ? destroyer.Progress : "Waiting")}...");
+
+        Title("Your gear");
+        for (var i = 0; i < 5; ++i)
+        {
+            var s = destroyer.Slots[i];
+            if ((s.Equipped & 0xFFFF) == 0 || s.Problem != null)
+                continue;
+            ImGui.TextUnformatted(Game.SlotNames[i]);
+            ImGui.SameLine(66 * U);
+            ImGui.TextColored(s.Rips.Count > 0 ? Gold : Dim, s.Destroyed ? "destroyed" : s.Rips.Count switch { 0 => "no rips", 1 => "1 rip", var n => $"{n} rips" });
+            var strength = destroyer.Strength(i);
+            if (MathF.Abs(strength - 1) < 0.005f)
+                continue;
+            ImGui.SameLine(140 * U);
+            ImGui.TextColored(strength > 1 ? Good : Warn, $"{strength - 1:+0%;-0%}");
+            Tip($"It takes {MathF.Abs(strength - 1) * 100:0}% {(strength > 1 ? "more" : "less")} damage than usual to rip this piece.\nThis is the average of the last few seams");
+        }
+    }
+
+    private void ChooseNext()
+    {
+        var all = Enumerable.Range(0, 5).Where(i => figure.Only is not { } one || one == i).SelectMany(i => destroyer.Slots[i].Rips.Select(r => (Slot: i, Rip: r))).Where(x => !destroyer.Closing(x.Rip)).ToList();
+        if (all.Count == 0)
+            return;
+        (_slot, _rip) = all[(all.FindIndex(x => x.Rip == _rip) + 1) % all.Count];
+        _result = "";
+        if (figure.Now?.Frame.Pieces.FirstOrDefault(p => p.Slot == _slot) is { } piece && piece.Rips.ToList().IndexOf(_rip) is >= 0 and var at)
+            figure.LookAt(piece, at);
+    }
+
+    private void Start()
+    {
+        if (_rip == null)
+            return;
+        _game = new SewingGame(_slot, _rip, config.EasySewing, Random.Shared.Next());
+        _result = "";
+    }
+
+    /// <summary> Closing the window in the middle leaves the rip as it was. </summary>
+    public void Stop() => _game = null;
+
+    private void Play(SewingGame game)
+    {
+        var bar = ImGui.GetFrameHeight() + 10 * U;
+        if (game.Finished)
+            Result(game);
+        else
+        {
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted($"{Game.SlotNames[game.Slot]}: stitch {game.Sewn + 1} of {game.Stitches}");
+            if (game.Left is { } left)
+            {
+                ImGui.SameLine(200 * U);
+                Bar(left / game.Limit, $"{left:0} s", left < game.Limit * 0.25f ? Accent : Gold, MathF.Max(80, ImGui.GetContentRegionAvail().X - 90 * U));
+                ImGui.SameLine(ImGui.GetContentRegionMax().X - 80 * U);
+            }
+            else
+                ImGui.SameLine(ImGui.GetContentRegionMax().X - 80 * U);
+            if (ImGui.Button("Stop", new Vector2(80 * U, 0)))
+            {
+                _game = null;
+                return;
+            }
+            Tip("Leaves the rip as it was");
+        }
+
+        var size = ImGui.GetContentRegionAvail() - new Vector2(0, bar);
+        if (size.X < 60 || size.Y < 60)
+            return;
+        var at = ImGui.GetCursorScreenPos();
+        ImGui.InvisibleButton("cloth", size);
+        var over = ImGui.IsItemHovered();
+        var hit = ImGui.IsItemActivated();
+        var mouse = ImGui.GetIO().MousePos - at;
+        var draw = ImGui.GetWindowDrawList();
+        draw.PushClipRect(at, at + size, true);
+        game.Tick(ImGui.GetIO().DeltaTime);
+        if (over && !game.Finished)
+            ImGui.SetMouseCursor(ImGuiMouseCursor.None);
+        game.Draw(new ImPaint(draw, at), size, Frame.Tint(game.Slot), Frame.Flesh, over ? mouse : null);
+        // After drawing, because that is what the player aimed at.
+        if (hit && !game.Finished)
+            game.Click(mouse);
+        if (game.Last is { Ago: < 0.8f } last && !game.Finished)
+        {
+            var text = last.Score >= 90 ? "Perfect!" : last.Score >= 65 ? "Good" : last.Score >= 35 ? "Loose" : "Sloppy";
+            draw.AddText(at + new Vector2((size.X - ImGui.CalcTextSize(text).X) / 2, 14 * U - last.Ago * 12 * U), C(SewingGame.Color(last.Score) with { W = 1 - last.Ago / 0.8f }), text);
+        }
+        draw.PopClipRect();
+        if (game.Finished && !_told)
+            Finish(game);
+        _told = game.Finished;
+
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(Dim, game.Finished ? "" : game.Pricks > 0 ? $"Pricked yourself {(game.Pricks == 1 ? "once" : $"{game.Pricks} times")}. Click inside the ring." : config.EasySewing
+            ? "Click as close to the middle of the ring as you can." : "Click as close to the middle of the ring as you can. The clock starts with your first stitch.");
+    }
+
+    private bool _told;
+
+    private void Finish(SewingGame game)
+    {
+        var bonus = SewingGame.Bonus(game.Quality, config.SewBest, config.SewWorst);
+        _told = true;
+        var done = destroyer.Sew(game.Slot, game.Rip, bonus);
+        var grade = SewingGame.GradeOf(game.Quality);
+        _resultColor = !done ? Warn : grade >= Grade.Good ? Good : Warn;
+        // What counts is the piece as a whole, which is the average of its last few seams.
+        var piece = destroyer.Strength(game.Slot) - 1;
+        _result = !done ? "This rip was already gone." : $"{(game.RanOut ? "Out of time. " : "")}{Praise[(int)grade]} seam, {game.Quality:0} of 100. "
+          + (MathF.Abs(piece) < 0.005f ? "This piece is as strong as usual." : $"This piece now takes {MathF.Abs(piece) * 100:0}% {(piece > 0 ? "more" : "less")} damage to rip.");
+    }
+
+    private void Result(SewingGame game)
+    {
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(_resultColor, _result);
+        var more = destroyer.Slots.SelectMany(s => s.Rips).Any(r => r != game.Rip && !destroyer.Closing(r));
+        ImGui.SameLine(MathF.Max(0, ImGui.GetContentRegionMax().X - (more ? 190 : 80) * U));
+        if (more)
+        {
+            if (Main("Next rip", new Vector2(100 * U, 0)))
+            {
+                ChooseNext();
+                if (_rip == game.Rip)
+                    _rip = null;
+                _told = false;
+                Start();
+                if (_rip == null)
+                    _game = null;
+                return;
+            }
+            ImGui.SameLine();
+        }
+        if (ImGui.Button("Done", new Vector2(80 * U, 0)))
+            (_game, _rip, _told) = (null, null, false);
+    }
+}
