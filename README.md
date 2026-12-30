@@ -4,6 +4,8 @@ A [Dalamud](https://github.com/goatcorp/Dalamud) plugin for FINAL FANTASY XIV th
 
 Nothing has to be prepared per outfit. The torn models are made on your PC while you play, from the gear and body you are wearing.
 
+You can also draw tears onto your gear yourself, and sew rips up by hand in a small game. Good seams make your gear harder to rip. If you like, sewing needs thread that you earn with small quests.
+
 > [!IMPORTANT]
 > **All of the code in this repository, and this README, was written by Claude, Anthropic's AI model.** The repository's owner came up with the idea, decided how it should behave, and tested it in the game. If you review, reuse or build on this code, please do so with that in mind.
 
@@ -61,7 +63,7 @@ Slots are `head`, `body`, `hands`, `legs` and `feet`. Up to 20 rips can be added
 | **Damage** | When rips happen: the default for everyone, and roles or jobs with their own settings |
 | **Gear and repair** | Which gear can be torn, kinds of rips, loose cloth, when a piece is destroyed, and what repairs it |
 | **Draw tears** | Tear your gear yourself by drawing on it |
-| **Sewing** | Sew rips up in a small game. Only there with **Sew rips up by hand** turned on in **Gear and repair** |
+| **Sewing** | Sew rips up in a small game. Only there with **Sew rips up by hand** turned on in **Gear and repair**. With **Requires thread**, your thread and quests are here too |
 | **Sharing** | Sharing through sync plugins |
 | **Moodles** | Statuses that follow the damage |
 
@@ -278,6 +280,7 @@ It makes no web requests, sends nothing to the game's servers and presses no but
 - **Torn gear is heavier** than normal gear. Players whose sync plugin limits heavy characters may see you paused.
 - **In a shared fight**, others may only see the damage after it ends, because sync plugins can wait until combat is over.
 - **A few models can't be torn.** The Status tab says why.
+- **Quests** only make progress while the plugin is running with **Requires thread** on.
 
 Third-party tools are against the game's terms of service. Use this at your own risk.
 
@@ -343,6 +346,7 @@ On other systems, add `-p:DalamudLibPath=/path/to/dalamud/` with the slash at th
 | `Core/Reshape.cs`, `Core/Joint.cs` | Converting the body between races, closing gaps at elbows and knees |
 | `Core/Tuck.cs` | Tucking sleeves into gloves and trousers into boots |
 | `Core/Mdl.cs`, `Core/Geometry.cs` | Reading and writing models, geometry helpers |
+| `Core/Sanctuary.cs` | Telling towns and outposts apart |
 | `Core/Penumbra.cs` | The rules for what gear hides |
 
 **To release a new version**, raise `<Version>` in `ClothingDamage/ClothingDamage.csproj`, add a section with the same number to `CHANGELOG.md`, and push. The workflow in `.github/workflows/release.yml` builds it, creates the release, and updates `repo.json`. Players then get the update in the plugin installer.
