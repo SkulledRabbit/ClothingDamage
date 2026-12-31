@@ -1,11 +1,11 @@
 # Changelog
 
 ## 0.9.4.0
-- Fixed: on outfits that show a lot of skin, strips of the body could disappear after any rip, for example around the hips and thighs.
+- Fixed: on outfits that include a body of their own, strips of it could disappear after any rip where two models meet, such as at the waist and legs.
 - Fixed: nail shapes and other options switched off in Penumbra could turn up on torn gear.
 - Fixed: outfits built on the same body mod as yours keep the body they bring. Before, parts of it were swapped for yours, which left steps and holes if the two were shaped a little differently.
 - Fixed: outfits that bring skin with a material of their own had that skin torn like cloth.
-- The picture of your gear leaves out the parts of bare arms and legs that the game hides.
+- The picture of your gear leaves out the parts of arms and legs that the game hides.
 - The report lists which materials count as cloth and which as skin.
 
 ## 0.9.2.0
@@ -33,7 +33,7 @@
 - "Total health lost" can now go up to 300% of your maximum health for each rip.
 - New **Jitter** setting: makes the health needed for each rip random.
 - New **Remove loose cloth** option, on by default: cloth cut free on every side falls off. Sleeves and trouser legs that were cut through stay.
-- Skin, breasts above all, no longer pushes through cloth that isn't torn. It now moves with the clothes covering it, whatever the bust size, body scaling or movement.
+- The body no longer pushes through cloth that isn't torn. It now moves with the clothes covering it, whatever the body sliders, body scaling or movement.
 - Torn gloves, boots and other gear made for another race or gender now show your installed body, converted to fit, instead of a plain one that didn't line up.
 - No more gap in the arm or leg where long gloves or boots bring their own skin.
 - The Status tab shows how many rips are pending and what they're waiting for. Rips from the buttons and commands no longer wait for the pause between shared updates.

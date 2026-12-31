@@ -109,11 +109,11 @@ Rips wait until a change of clothes has finished loading. For a moment during a 
 
 ### 3. Finding the files
 
-The plugin asks Penumbra which model files belong to the gear and which to the bare body for your character. This is why it works with any body mod: it uses the same smallclothes model you'd see with the gear taken off. Original game files are read through Dalamud. No mod file is ever changed.
+The plugin asks Penumbra which model files belong to the gear and which to the body for your character. This is why it works with any body mod: it uses the same default model the game shows for an empty slot. Original game files are read through Dalamud. No mod file is ever changed.
 
 Long gloves, boots and coats make the game hide body parts that belong to other slots, such as forearms or shins. Those parts are collected as well, so a hole in a long boot shows a leg instead of nothing.
 
-Gear is often made for another race or gender than yours. Many gloves, for example, only exist for a male Midlander, and the game reshapes them for everyone else. The bare body has to go into the same file, so it would be reshaped as well and end up in the wrong place. The plugin therefore finds the body your character really has, and uses the game's own table for these changes to work out the shape that comes out right in the end.
+Gear is often made for another race or gender than yours. Many gloves, for example, only exist for a male Midlander, and the game reshapes them for everyone else. The body has to go into the same file, so it would be reshaped as well and end up in the wrong place. The plugin therefore finds the body your character really has, and uses the game's own table for these changes to work out the shape that comes out right in the end.
 
 ### 4. Placing a rip
 
@@ -139,7 +139,7 @@ Each rip is stored as a few points with a width, not as a changed model. That ma
 - Everything that is still connected counts as one piece, even where two meshes of a model only touch at a seam.
 - The largest piece of the garment itself always stays.
 - Other pieces stay if they go about three quarters of the way around something. That is how a sleeve or trouser leg that was cut through keeps its lower half, while a patch in the middle of four cuts is removed.
-- What is left of a separate part, such as a strap or a plate, stays if more than half of it remains or if there is still cloth right beneath it. A last scrap of strap on bare skin is removed.
+- What is left of a separate part, such as a strap or a plate, stays if more than half of it remains or if there is still cloth right beneath it. A last scrap with nothing beneath it is removed.
 - Small separate parts, such as buckles and buttons, go when nearly all of the cloth beneath them is gone.
 
 New vertices take on blended positions, texture coordinates, colours and bone weights from their neighbours, so the torn cloth moves and looks like the original.
@@ -149,9 +149,9 @@ New vertices take on blended positions, texture coordinates, colours and bone we
 Clothes in this game are often smaller than the body beneath them, which would make skin poke through.
 
 - **Squeeze:** skin that would stick out is moved inwards until it sits 3 mm under the innermost layer of cloth, then smoothed. Skin the outfit already showed never moves, and neither do the open edges where two body parts meet, such as wrists and neck. The same goes for the joints at elbows, knees and shins, because the game hides the body's own forearm or shin when gloves or boots bring theirs, and the two have to meet exactly. In case the other one is made less precisely, the skin also goes on a little beneath it, so nobody can look through the joint.
-- **Movement:** skin close beneath cloth takes on the bone weights of that cloth, so both move together. Without this, the bust setting, body scaling or movement would push it through.
+- **Movement:** skin close beneath cloth takes on the bone weights of that cloth, so both move together. Without this, body sliders, body scaling or movement would push it through.
 - **Springing back:** where the cloth over squeezed skin is torn away, the skin returns to its natural shape. Cloth that is still there, such as a strap, keeps holding it, and skin coming out of a hole can't hang in front of the cloth beside it. **Body springs back** sets how easily it lets go.
-- **Skin the outfit brings itself** stays as it is if it's from the same body mod as yours, or uses a material of the outfit, such as painted skin. Your body only fills in what is missing, and takes on the outfit's shape where the two meet. Skin from any other body, usually the plain game one, is replaced by yours where the two cover each other. Just past the end of either one, the outfit's own stays, so there is always skin where there was some before.
+- **Skin the outfit brings itself** stays as it is if it's from the same body mod as yours, or uses a material of the outfit, such as painted markings. Your body only fills in what is missing, and takes on the outfit's shape where the two meet. Skin from any other body, usually the plain game one, is replaced by yours where the two cover each other. Just past the end of either one, the outfit's own stays, so there is always skin where there was some before.
 - **Hidden skin** is removed. For each point, 17 lines are sent outwards. If cloth blocks all of them, nobody can see that skin.
 
 **Sleeves in gloves and trousers in boots.** The game hides the part of a sleeve or trouser leg that is inside long gloves or boots, because the two were never made to fit. Once the gloves or boots are torn, the plugin has the game show it again, and changes your top or trousers to match:
@@ -168,7 +168,7 @@ A mesh can have at most 65,535 vertices, and every rip adds some. When a mesh ge
 
 ### 8. Destroying a piece
 
-A piece is destroyed when less than a set share of its cloth is left (25% by default), or when it has had clearly more rips than it should need. In durability mode, it's destroyed when it reaches the set number of rips. The bare body model then takes its place.
+A piece is destroyed when less than a set share of its cloth is left (25% by default), or when it has had clearly more rips than it should need. In durability mode, it's destroyed when it reaches the set number of rips. The default body model then takes its place.
 
 Each set of gear also has rules about what it hides, such as a helmet hiding your hair. Destroyed gear gets the rules of ordinary clothes that hide nothing. Torn helmets keep their own rules except for the ones that hide your head, and torn gloves and boots all except those that hide sleeves and trouser legs.
 
