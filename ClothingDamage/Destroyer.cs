@@ -84,7 +84,7 @@ public sealed class Destroyer : IDisposable
     public string CurrentJobName { get; private set; } = "";
     public Profile Profile => _config.For(_jobId, CurrentRole);
 
-    private bool FollowsItems => Active && Profile.Mode is TriggerMode.Durability;
+    public bool FollowsItems => Active && Profile.Mode is TriggerMode.Durability;
 
     private bool Active => _config.Enabled && Profile.Enabled && !_client.IsPvP;
 

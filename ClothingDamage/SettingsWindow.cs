@@ -485,7 +485,19 @@ public sealed class SettingsWindow : Window
         const string zones = "\nTurn off \"When I change zone\" so moving between combat zones doesn't repair anything";
         Check("When I enter a town", ref _config.RepairInSanctuary, "Cities, inns, housing areas and similar places" + zones);
         Check("When I enter an outpost", ref _config.RepairInOutposts, "Settlements and camps out in the field where you get rested experience, such as Camp Dragonhead.\nRevenant's Toll counts too, because it's part of Mor Dhona" + zones);
-        Check("When I repair the item", ref _config.RepairWithItem, "Repairing an item at a mender or with dark matter fixes that piece.\nThe item has to be below 100% durability, or there is nothing to repair");
+        Check("When I repair the item", ref _config.RepairWithItem, "Repairing an item at a mender or with dark matter fixes that piece.");
+        if (_config.RepairWithItem || _destroyer.FollowsItems)
+        {
+            ImGui.Indent();
+            var full = (int)_config.FullItems;
+            if (Pick("Items at 100% or more", ref full, "Button in the repair window\0Repair rips when the window opens\0Wait until below 100%\0"))
+            {
+                _config.FullItems = (FullItems)full;
+                _save();
+            }
+            Tip("Repairing items yourself takes them up to 199%, and the game doesn't repair them again until they're below 100%.\nThis lets you repair their rips in the game's repair window anyway, whether it's your own or a mender's");
+            ImGui.Unindent();
+        }
         Check("When I die", ref _config.RepairOnDeath, "Also cancels \"Rips when I die\"");
         Slider("After combat", ref _config.RepairAfterCombatSeconds, 0, 600, _config.RepairAfterCombatSeconds == 0 ? "never" : "%d seconds later");
         if (Switch("Sew rips up by hand", ref _config.Sewing, "Adds a Sewing tab with a small game. How well you sew changes how much damage the piece can take afterwards"))

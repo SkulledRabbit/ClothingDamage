@@ -1,9 +1,10 @@
 # Changelog
 
-## 0.10.3.0
+## 0.10.4.0
 - **Server info bar.** Turn on **Show my gear in the server info bar** in the **Status** tab for an entry with the condition of your worst piece. Click it to open the window.
 - Point at the entry for a small figure and the condition of every piece. You choose what the entry and the colours follow: how much material is left, item durability, or whichever is lower.
 - **Figure on screen.** The figure can also appear on screen by itself when all of your gear, or any single piece, gets below a percentage you set. Place and resize it, then turn on **Click through**.
+- **Repair rips above 100% durability.** Items you repaired yourself can be at up to 199%, and the game won't repair them again until they're below 100%. If only repairing the item fixes your gear, a button next to the game's repair window now repairs the rips of such pieces.
 - **Fewer rips for smaller gear.** Turn it on in the **Damage** tab, and the number of rips that destroys a piece depends on how much the piece covers. A robe takes all of them, a few straps only a handful.
 - **Rips to destroy a piece** goes up to 100, and gear lasts closer to the number you set when that number is high.
 

@@ -212,7 +212,13 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
     }
 
     /// <summary> Durability of the item worn in a slot from 0 to 1, and which item it is. </summary>
-    public static unsafe (uint Item, float Durability)? Durability(int slot)
+    public static (uint Item, float Durability)? Durability(int slot) => Condition(slot) is { } c ? (c.Item, Math.Min(1, c.Durability)) : null;
+
+    /// <summary> At 100% or more, the game has nothing to repair. </summary>
+    public static bool Full(int slot) => Condition(slot) is { Durability: >= 1 };
+
+    /// <summary> Up to 1.99, because items can be repaired beyond 100%. </summary>
+    private static unsafe (uint Item, float Durability)? Condition(int slot)
     {
         var m = InventoryManager.Instance();
         var c = m == null ? null : m->GetInventoryContainer(InventoryType.EquippedItems);
@@ -220,7 +226,7 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
             return null;
         // Weapon, shield, head, body, hands, belt (no longer used), legs, feet.
         var item = c->GetInventorySlot(slot switch { 0 => 2, 1 => 3, 2 => 4, 3 => 6, _ => 7 });
-        return item == null || item->ItemId == 0 ? null : (item->ItemId, Math.Min(1, item->Condition / 30000f));
+        return item == null || item->ItemId == 0 ? null : (item->ItemId, item->Condition / 30000f);
     }
 
     public static unsafe Sanctuary InSanctuary

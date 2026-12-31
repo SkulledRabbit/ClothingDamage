@@ -202,6 +202,8 @@ Gear can be repaired when you change zone (on by default), enter a town, enter a
 
 Rips are always applied to the untouched original, so a healed piece looks exactly as it did before. Taking torn gear off doesn't repair it. In durability mode, only repairing the item, or the button and command, fixes a piece. Because the item is still damaged, a piece repaired as a whole tears again right away. Single rips you mend, sew or draw do stay that way until the item is repaired.
 
+Items you repair yourself go up to 199% durability, and the game won't repair them again until they're below 100%. So that torn gear doesn't have to wait for that, a **Repair rips** button appears next to the game's repair window when a torn piece is at 100% or more. It only repairs the rips and doesn't use any dark matter or gil. **Items at 100% or more** in the **Gear and repair** tab can also do it as soon as the window opens, or turn it off.
+
 Towns and outposts are both places where you get rested experience, which the game calls sanctuaries. It also marks what every zone is for: a sanctuary in the open world is an outpost, and any other, such as a city, an inn or a housing area, is a town. Revenant's Toll is therefore an outpost, because it's part of Mor Dhona.
 
 ### 11. Sharing with other players
@@ -350,6 +352,7 @@ On other systems, add `-p:DalamudLibPath=/path/to/dalamud/` with the slash at th
 | `Errands.cs`, `Core/Quests.cs` | Thread, and the quests that earn it |
 | `InfoBar.cs`, `OnScreen.cs`, `Core/Person.cs`, `Core/Doll.cs` | The entry in the server info bar, its panel, and the figure on screen |
 | `Core/Size.cs` | How much a piece of gear covers |
+| `RepairButton.cs` | The button next to the game's repair window |
 | `Ipc.cs` | What other plugins can ask for |
 | `Destroyer.cs` | Turns damage into rips and keeps the character up to date |
 | `Game.cs`, `Moodles.cs` | Everything that talks to the game and to other plugins |

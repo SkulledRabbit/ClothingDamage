@@ -1,3 +1,4 @@
+using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Windowing;
@@ -35,6 +36,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly Ipc _ipc;
     private readonly Errands _errands;
     private readonly InfoBar _bar;
+    private readonly RepairButton _repair;
 
     public Plugin()
     {
@@ -50,7 +52,10 @@ public sealed class Plugin : IDalamudPlugin
         _bar = new InfoBar(config, _destroyer, Bar, Framework, Client, Log, () => Gui.GetAddonByName("_DTR") is { IsNull: false } d && d.Scale > 0 ? d.Scale : 1,
             _settings.Toggle);
         Interface.UiBuilder.Draw += _windows.Draw;
+        _repair = new RepairButton(config, _destroyer, () => Gui.GetAddonByName("Repair") is { IsNull: false, IsReady: true, IsVisible: true } r
+            ? (ImGui.GetMainViewport().Pos + r.Position, r.ScaledSize) : null, Game.Full);
         Interface.UiBuilder.Draw += _bar.Draw;
+        Interface.UiBuilder.Draw += _repair.Draw;
         Interface.UiBuilder.OpenConfigUi += _settings.Toggle;
         Interface.UiBuilder.OpenMainUi += _settings.Toggle;
         Commands.AddHandler(Command, new CommandInfo(OnCommand)
@@ -87,6 +92,7 @@ public sealed class Plugin : IDalamudPlugin
         Commands.RemoveHandler(Command);
         Interface.UiBuilder.Draw -= _windows.Draw;
         Interface.UiBuilder.Draw -= _bar.Draw;
+        Interface.UiBuilder.Draw -= _repair.Draw;
         _bar.Dispose();
         Interface.UiBuilder.OpenConfigUi -= _settings.Toggle;
         Interface.UiBuilder.OpenMainUi -= _settings.Toggle;

@@ -5,6 +5,9 @@ using ClothingDamage.Core;
 namespace ClothingDamage;
 
 /// <summary> What the entry in the server info bar follows. </summary>
+/// <summary> What to do in the repair window about torn items at 100% or more: show a button, repair when it opens, or wait. </summary>
+public enum FullItems { Button, Open, Wait }
+
 public enum BarShows { Material, Durability, Lower }
 
 public enum Role { Tank, Healer, Melee, PhysicalRanged, Caster, CraftingGathering }
@@ -30,6 +33,7 @@ public sealed class Config : IPluginConfiguration
     public bool RepairInSanctuary;
     public bool RepairInOutposts;
     public bool RepairWithItem;
+    public FullItems FullItems = FullItems.Button;
     public bool RepairOnDeath;
     public int RepairAfterCombatSeconds;
     public bool AllowRedraw = true;
