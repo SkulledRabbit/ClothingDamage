@@ -193,7 +193,7 @@ public sealed class Destroyer : IDisposable
 
     /// <summary> What to draw for a slot. </summary>
     /// <param name="Fit"> Finds how it's reshaped when worn. Can take a while, so not for the framework thread. </param>
-    public sealed record Look(int Slot, string Path, HashSet<string> Hidden, IReadOnlyList<Rip> Rips, Func<Reshape?> Fit)
+    public sealed record Look(int Slot, string Path, HashSet<string> Hidden, IReadOnlyList<Rip> Rips, Func<Reshape?> Fit, Lazy<IReadOnlySet<string>>? Skins = null)
     {
         public bool Same(Look? o) => o != null && o.Path == Path && ReferenceEquals(o.Rips, Rips) && o.Hidden.SetEquals(Hidden);
     }
@@ -214,11 +214,11 @@ public sealed class Destroyer : IDisposable
             if ((s.Equipped & 0xFFFF) == 0)
             {
                 if (_game.BareSlot(me.Address, i) is { } b)
-                    r[i] = new Look(i, b.Model.Path, [], NoRips, () => _game.Worn(b.Shapes, b.Model.Race, b.Wearer, b.Bones));
+                    r[i] = new Look(i, b.Model.Path, Game.HiddenAttributes(me.Address, i), NoRips, () => _game.Worn(b.Shapes, b.Model.Race, b.Wearer, b.Bones));
                 continue;
             }
             if (Usable(me.Address, i) && s.Source is { } source && Game.HasModel(me.Address, i))
-                r[i] = new Look(i, s.File ?? source.ActualPath, Game.HiddenAttributes(me.Address, i), s.Rips, () => _game.Worn(source.Shapes, source.Race.Gear, source.Race.Wearer, source.Bones));
+                r[i] = new Look(i, s.File ?? source.ActualPath, Game.HiddenAttributes(me.Address, i), s.Rips, () => _game.Worn(source.Shapes, source.Race.Gear, source.Race.Wearer, source.Bones), source.Skins);
         }
         return r;
     }
@@ -646,7 +646,7 @@ public sealed class Destroyer : IDisposable
 
     private bool HasLimbs(Slot slot)
     {
-        try { return Tuck.HasCloth(_game.Load(slot.Source!.ActualPath)); }
+        try { return Tuck.HasCloth(_game.Load(slot.Source!.ActualPath), slot.Source.Skins.Value); }
         catch (Exception e)
         {
             _log.Warning(e, "Could not look for sleeves or trouser legs");
@@ -675,8 +675,8 @@ public sealed class Destroyer : IDisposable
                 var bodies = slot.Source!.Bodies.Select(b => new BodySource(_game.Load(b.Path), null, _game.ReshapeFor(slot.Source, b)))
                     .Concat(slot.Source.Hidden.Select(h => new BodySource(_game.Load(h.Model.Path), h.Attributes, _game.ReshapeFor(slot.Source, h.Model)))).ToList();
                 garment = new Garment(_game.Load(slot.Source.ActualPath), bodies, index == 1, new TearSettings { Release = release },
-                    index is 1 or 3 && work.Partner?.Source is { } over ? new OverGear(_game.Load(over.ActualPath), _game.ReshapeFor(slot.Source, over.Race.Gear)) : null,
-                    index is 2 or 4 && with != 0);
+                    index is 1 or 3 && work.Partner?.Source is { } over ? new OverGear(_game.Load(over.ActualPath), _game.ReshapeFor(slot.Source, over.Race.Gear), over.Skins.Value) : null,
+                    index is 2 or 4 && with != 0, slot.Source.Skins.Value);
                 if (!garment.HasCloth)
                     return new Result(index, slot, null, rips, null, false, 1, watch.ElapsedMilliseconds, "This piece has no clothing to tear.");
             }
@@ -893,6 +893,8 @@ public sealed class Destroyer : IDisposable
             lines.Add($"{Game.SlotNames[i]}: e{Game.Equipped(p, i) & 0xFFFF:D4}, durability {(_worn[i] is { } w ? $"{w.Durability:P1}" : "?")}, {s.Rips.Count} rips{(s.Garment != null ? $" ({s.Garment.Vertices} vertices, merged {s.Garment.Merged}x)" : "")}, {s.Remaining:P0} left, strength {Strength(i):P0}{(s.Destroyed ? ", destroyed" : "")}{(s.TuckedWith != 0 ? ", fitted together" : "")}, built in {s.BuildMs} ms, {(s.Reload.Length > 0 ? s.Reload : "no reload yet")}{(s.Garment != null ? $", squeeze {s.Garment.Squeeze * 1000:F1} mm" : "")}{(s.Problem != null ? $", problem: {s.Problem}" : "")}");
             if (s.Source != null)
                 lines.Add($"    {s.Source.GamePath} | {Path.GetFileName(s.Source.ActualPath)} | bodies: {string.Join(", ", s.Source.Bodies.Select(b => $"{Path.GetFileName(b.Path)} (c{b.Race:D4})"))} | hidden: {(s.Source.Hidden.Count == 0 ? "none" : string.Join(", ", s.Source.Hidden.Select(h => $"{Path.GetFileName(h.Model.Path)} (c{h.Model.Race:D4}) [{string.Join(" ", h.Attributes)}]")))}");
+            if (s.Garment != null)
+                lines.Add($"    {s.Garment.Parts}");
         }
         return string.Join("\n", lines);
     }

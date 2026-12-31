@@ -43,7 +43,7 @@ public sealed class Piece
     /// <summary> The middle of each rip in the picture, and which way it faces. </summary>
     public required (Vector3 At, Vector3 Normal)[] Marks;
 
-    public static Piece Make(int slot, byte[] model, IReadOnlySet<string> hidden, Reshape? fit, IReadOnlyList<Rip> rips)
+    public static Piece Make(int slot, byte[] model, IReadOnlySet<string> hidden, Reshape? fit, IReadOnlyList<Rip> rips, IReadOnlySet<string>? skins = null)
     {
         List<Vector3> at = [], own = [], normal = [], ownNormal = [];
         List<int> tris = [];
@@ -57,7 +57,7 @@ public sealed class Piece
             var map = new int[m.Count];
             Array.Fill(map, -1);
             var first = own.Count;
-            var isSkin = Garment.IsSkin(m);
+            var isSkin = Garment.IsSkin(m, skins);
             if (!tones.TryGetValue(m.Material, out var shade))
                 tones[m.Material] = shade = 1 - 0.13f * (tones.Count % 4);
             List<int> used = [];

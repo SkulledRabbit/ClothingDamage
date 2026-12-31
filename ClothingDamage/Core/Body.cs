@@ -18,7 +18,7 @@ public sealed class Body
     private readonly List<int> _tri = [];
     private readonly List<int>[] _near;
     private readonly float[] _limit, _follow;
-    private readonly bool[] _natural, _waist;
+    private readonly bool[] _natural, _shown, _waist;
     private readonly Bvh _cloth;
     private readonly Dictionary<int, Vector3> _hold = [];
     private readonly Dictionary<int, List<(string Bone, float Weight)>> _clothWeights = [];
@@ -98,9 +98,11 @@ public sealed class Body
 
         // Skin that was already bare, and every open edge where another model joins, never moves.
         _natural = new bool[n];
+        _shown = new bool[n];
         if (bareSkin != null)
             for (var i = 0; i < n; ++i)
-                _natural[i] = bareSkin.Nearest(_rest[i], 0.012f) != null;
+                if (bareSkin.Nearest(_rest[i], 0.027f) is { } h)
+                    (_natural[i], _shown[i]) = (h.Distance <= 0.012f, true);
         var isFixed = (bool[])_natural.Clone();
         foreach (var ((a, b), c) in uses)
             if (c == 1)
@@ -389,7 +391,8 @@ public sealed class Body
                 seen[i] = true;
             else if (torn.Cast(p + d * 2e-4f, -d, clip) is { } h && Vector3.Dot(h.Normal, d) > 0.2f)
                 seen[i] = false;
-            else if (hem != null && _waist[i] && hem.Nearest(p, 0.05f) is { } q && q.Distance > 0 && Vector3.Dot(p - q.Point, q.Normal) > 0.9f * q.Distance)
+            // The outfit had skin here itself, so it isn't below the end of a top, only below a strap.
+            else if (hem != null && _waist[i] && !_shown[i] && hem.Nearest(p, 0.05f) is { } q && q.Distance > 0 && Vector3.Dot(p - q.Point, q.Normal) > 0.9f * q.Distance)
                 seen[i] = false;
             else
             {

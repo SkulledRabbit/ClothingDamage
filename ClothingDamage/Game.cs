@@ -25,7 +25,28 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
     /// <param name="Race"> The race and gender the gear was made for, and the one that wears it. </param>
     /// <param name="Shapes"> The file that says how the game fits one to the other. </param>
     public sealed record Source(string GamePath, string ActualPath, List<BareModel> Bodies, List<(BareModel Model, HashSet<string> Attributes)> Hidden,
-        (ushort Gear, ushort Wearer) Race, string Shapes, IReadOnlyDictionary<string, string> Bones);
+        (ushort Gear, ushort Wearer) Race, string Shapes, IReadOnlyDictionary<string, string> Bones)
+    {
+        /// <summary> Materials of worn gear that draw skin under a name of their own. Reads files the first time. </summary>
+        public Lazy<IReadOnlySet<string>> Skins { get; init; } = new(() => new HashSet<string>());
+    }
+
+    /// <summary> Some outfits come with a body whose material belongs to the outfit. Safe on any thread. </summary>
+    private HashSet<string> SkinMaterials(IEnumerable<(string Name, string Path)> materials)
+    {
+        HashSet<string> r = [];
+        foreach (var (name, path) in materials)
+            try
+            {
+                if (Garment.DrawsSkin(Load(path)))
+                    r.Add(name);
+            }
+            catch (Exception)
+            {
+                // Can't be read, so it counts as cloth like before.
+            }
+        return r;
+    }
 
     /// <param name="Race"> The race and gender this body model was made for. </param>
     public sealed record BareModel(string Path, ushort Race);
@@ -147,12 +168,18 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
                 List<(BareModel, HashSet<string>)> hidden = [];
                 foreach (var other in Hides[slot])
                     // Gloves and boots can also bring limbs of their own that the worn clothes don't have, so always look at those.
-                    if (HiddenAttributes(player.Address, other) is var names && (names.Count > 0 || slot is 2 or 4) && BodyFile(wearer, other) is { } o && !bodies.Contains(o))
+                    if (HiddenAttributes(player.Address, other).Where(a => !a.StartsWith("atrx_")).ToHashSet() is var names && (names.Count > 0 || slot is 2 or 4) && BodyFile(wearer, other) is { } o && !bodies.Contains(o))
                         hidden.Add((o, names));
                 // The listed file is the one on screen, which can lag behind the gear. Ask which file belongs to this gear instead.
                 var wanted = pi.GetIpcSubscriber<string, string>("Penumbra.ResolvePlayerPath").InvokeFunc(game);
+                // Material names contain the number of the set, so those of other gear don't get in the way.
+                var materials = paths.SelectMany(p => p.Value.Select(g => (Name: g[(g.LastIndexOfAny(['/', '\\']) + 1)..].ToLowerInvariant(), Path: p.Key)))
+                    .Where(x => x.Name.StartsWith("mt_") && x.Name.EndsWith(".mtrl")).ToList();
                 return new Source(game, string.IsNullOrEmpty(wanted) ? actual : wanted, bodies, hidden, (ushort.Parse(m.Groups[2].Value), wearer),
-                    pi.GetIpcSubscriber<string, string>("Penumbra.ResolvePlayerPath").InvokeFunc("chara/xls/boneDeformer/human.pbd"), BoneParents(player.Address));
+                    pi.GetIpcSubscriber<string, string>("Penumbra.ResolvePlayerPath").InvokeFunc("chara/xls/boneDeformer/human.pbd"), BoneParents(player.Address))
+                {
+                    Skins = new Lazy<IReadOnlySet<string>>(() => SkinMaterials(materials)),
+                };
             }
         throw new InvalidOperationException("No model found in this slot.");
     }
@@ -178,6 +205,7 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
             return r;
         var model = h->Models[slot];
         foreach (var (name, index) in model->ModelResourceHandle->Attributes)
+            // Those starting with atrx_ are choices made in Penumbra, such as the shape of nails. They aren't hidden by gear.
             if (index is >= 0 and < 32 && (model->EnabledAttributeIndexMask >> index & 1) == 0)
                 r.Add(name.ToString());
         return r;

@@ -96,7 +96,7 @@ public sealed class Figure(Destroyer destroyer, Func<int, int, byte[], IDalamudT
         if (todo.Length > 0)
             _reading = Task.Run(() => todo.Select(l =>
             {
-                try { return (l, (Piece?)Piece.Make(l.Slot, destroyer.Load(l.Path), l.Hidden, l.Fit(), l.Rips)); }
+                try { return (l, (Piece?)Piece.Make(l.Slot, destroyer.Load(l.Path), l.Hidden, l.Fit(), l.Rips, l.Skins?.Value)); }
                 catch (Exception e)
                 {
                     // One odd model shouldn't hide the others.

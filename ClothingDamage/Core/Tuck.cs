@@ -8,7 +8,7 @@ namespace ClothingDamage.Core;
 /// </summary>
 /// <param name="Data"> The uncut gloves or boots. </param>
 /// <param name="Reshape"> Turns them into the shape they have for the race this piece was made for. </param>
-public sealed record OverGear(byte[] Data, Reshape? Reshape);
+public sealed record OverGear(byte[] Data, Reshape? Reshape, IReadOnlySet<string>? Skins = null);
 
 public static class Tuck
 {
@@ -20,10 +20,10 @@ public static class Tuck
     public static bool IsLimb(Mesh m, int triangle) => m.Subs[m.TriSub[triangle]].Attributes.Any(Limbs.Contains);
 
     /// <summary> Whether a top has sleeves, or trousers have legs, in the part that gloves or boots hide. </summary>
-    public static bool HasCloth(byte[] gear)
+    public static bool HasCloth(byte[] gear, IReadOnlySet<string>? skins = null)
     {
         var area = 0f;
-        foreach (var m in Mdl.Read(gear).Meshes.Where(m => !Garment.IsSkin(m)))
+        foreach (var m in Mdl.Read(gear).Meshes.Where(m => !Garment.IsSkin(m, skins)))
             for (var t = 0; t < m.TriCount; ++t)
                 if (IsLimb(m, t))
                     area += Vector3.Cross(m.Position(m.Tris[3 * t + 1]) - m.Position(m.Tris[3 * t]), m.Position(m.Tris[3 * t + 2]) - m.Position(m.Tris[3 * t])).Length() / 2;

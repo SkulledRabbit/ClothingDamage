@@ -22,9 +22,11 @@ public sealed partial class Garment
 
     private readonly Mdl _gear;
     private readonly List<Mesh> _cloth, _keptSkin;
+    // Skin of the outfit that the installed body stands in for.
+    private readonly List<Mesh> _replaced = [];
     private readonly Body? _body;
     private readonly List<Joint> _joints;
-    private readonly float _sign;
+    private readonly float _sign, _bodySign;
     private readonly TearSettings _settings;
     private readonly float _wholeArea;
     private Bvh _left;
@@ -47,20 +49,38 @@ public sealed partial class Garment
 
     public float Remaining { get; private set; } = 1;
     public float Squeeze => _body?.LargestSqueeze ?? 0;
+    /// <summary> Which materials count as what, for the report. </summary>
+    public string Parts { get; }
+
     public bool HasCloth => _cloth.Count > 0;
 
     public static bool IsSkin(Mesh m) => Skin().IsMatch(m.Material);
 
+    /// <param name="own"> File names of materials that belong to the outfit, but draw skin. </param>
+    public static bool IsSkin(Mesh m, IReadOnlySet<string>? own) => IsSkin(m) || IsOwn(m, own);
+
+    private static bool IsOwn(Mesh m, IReadOnlySet<string>? own) => own is { Count: > 0 } && own.Contains(Name(m.Material));
+
+    private static string Name(string material) => material[(material.LastIndexOf('/') + 1)..].ToLowerInvariant();
+
+    /// <summary> Whether a material file draws skin. The game has a shader just for that, so the name of the shader tells. </summary>
+    public static bool DrawsSkin(ReadOnlySpan<byte> material) => material.IndexOf("skin.shpk"u8) >= 0;
+
     /// <param name="over"> Torn gloves or boots worn over this piece. </param>
+    /// <param name="skins"> Materials of this outfit that draw skin under a name of their own. </param>
     /// <param name="limbsElsewhere"> For those gloves or boots: the piece beneath them shows the limb, so they must not. </param>
-    public Garment(byte[] gear, IEnumerable<BodySource> bodies, bool isTop, TearSettings settings, OverGear? over = null, bool limbsElsewhere = false)
+    public Garment(byte[] gear, IEnumerable<BodySource> bodies, bool isTop, TearSettings settings, OverGear? over = null, bool limbsElsewhere = false, IReadOnlySet<string>? skins = null)
     {
         _settings = settings;
         _gear = Mdl.Read(gear);
         foreach (var m in _gear.Meshes)
             m.PromotePositions();
-        _cloth = _gear.Meshes.Where(m => !Skin().IsMatch(m.Material)).ToList();
-        var ownSkin = _gear.Meshes.Except(_cloth).ToList();
+        _cloth = _gear.Meshes.Where(m => !IsSkin(m, skins)).ToList();
+        // Skin with a material of its own can look like nothing else, painted for example, so it's never replaced.
+        var painted = _gear.Meshes.Where(m => !IsSkin(m) && IsOwn(m, skins)).ToList();
+        var ownSkin = _gear.Meshes.Except(_cloth).Except(painted).ToList();
+        static string Names(IEnumerable<Mesh> m) => string.Join(" ", m.Select(x => Name(x.Material)).Distinct()) is { Length: > 0 } n ? n : "none";
+        Parts = $"cloth: {Names(_cloth)} | skin: {Names(ownSkin)} | own skin: {Names(painted)}";
         _sign = Winding(_gear.Meshes);
 
         // The first skin material is the body itself. Extras such as piercings would push past the game's material limit.
@@ -75,8 +95,24 @@ public sealed partial class Garment
                 reshape?.Apply(m);
             }
             sign = Winding(b.Meshes);
+            // Penumbra lets two pieces agree on a shape for the place where they join, and changes both once both have it.
+            // The piece on the other side should stay as it was, so nothing new may turn up here.
+            foreach (var m in b.Meshes)
+                foreach (var name in m.Shapes.Keys.Where(k => k.StartsWith("shpx_") && !_gear.Meshes.Any(g => g.Shapes.ContainsKey(k))).ToArray())
+                    m.Shapes.Remove(name);
             if (b.Meshes.Where(IsSkin).GroupBy(m => m.Material).MaxBy(g => g.Sum(m => m.Count)) is { } main)
                 bare.Add(([..main], hidden));
+        }
+        if (painted.Count > 0)
+        {
+            // Only fill in what it leaves out, or the two would flicker.
+            var paint = Surface(painted, _sign);
+            foreach (var (meshes, _) in bare)
+            {
+                foreach (var m in meshes)
+                    m.Filter(x => Enumerable.Range(0, 3).Any(k => !Over(paint, m.Position(m.Tris[3 * x + k]))));
+                meshes.RemoveAll(m => m.TriCount == 0);
+            }
         }
         if (over != null)
             TuckIn(over, bare.Where(b => b.Hidden == null).SelectMany(b => b.Meshes).ToList(), sign);
@@ -94,24 +130,46 @@ public sealed partial class Garment
         _left = new Bvh(p, t);
         var own = ownSkin.Count > 0 ? Surface(ownSkin, _sign) : null;
 
-        List<Mesh> skin = [], elsewhere = [];
+        List<Mesh> skin = [], elsewhere = [], limbs = [];
         foreach (var (meshes, hidden) in bare)
             if (hidden == null)
                 skin.AddRange(meshes);
             else
-                (limbsElsewhere ? elsewhere : skin).AddRange(meshes.Where(m => TakeHidden(m, hidden, own)));
-        _keptSkin = ownSkin;
+            {
+                var taken = meshes.Where(m => TakeHidden(m, hidden, own)).ToList();
+                limbs.AddRange(taken);
+                (limbsElsewhere ? elsewhere : skin).AddRange(taken);
+            }
+        _keptSkin = [..painted, ..ownSkin];
         _joints = Joint.Find(skin);
         if (skin.Count == 0 || !HasCloth)
             return;
 
+        _bodySign = sign;
         // Skin the body model doesn't have, such as the legs of a dress, stays as the gear made it.
         var surface = Surface(skin.Concat(elsewhere), sign);
+        // The plain arm of gloves or leg of boots goes as a whole, since the installed one takes its place from joint to joint.
+        var limb = !isTop && limbs.Count > 0;
         foreach (var m in ownSkin)
-            m.Filter(x => Enumerable.Range(0, 3).All(k => surface.Nearest(m.Position(m.Tris[3 * x + k]), 0.025f) == null));
-        _keptSkin = ownSkin.Where(m => m.TriCount > 0).ToList();
+        {
+            if (limb)
+                m.Filter(x => Enumerable.Range(0, 3).Any(k => surface.Nearest(m.Position(m.Tris[3 * x + k]), 0.025f) == null));
+            var whole = m.Clone();
+            m.Filter(x => Enumerable.Range(0, 3).Any(k => !Over(surface, m.Position(m.Tris[3 * x + k]))));
+            whole.Filter(x => Enumerable.Range(0, 3).All(k => Over(surface, whole.Position(whole.Tris[3 * x + k]))));
+            if (whole.TriCount > 0)
+                _replaced.Add(whole);
+        }
+        _keptSkin = [..painted, ..ownSkin.Where(m => m.TriCount > 0)];
         _body = new Body(skin, sign, _left, own, isTop, settings.FitReach, (tri, at) => ClothWeights(owner[tri], at));
     }
+
+    /// <summary>
+    /// Whether this skin lies above or below a point, not merely beside it. Where one body model ends a little earlier than the
+    /// other, the closest skin is its edge, and taking that for a match leaves a gap to look through.
+    /// </summary>
+    private static bool Over(Bvh skin, Vector3 p)
+        => skin.Nearest(p, 0.025f) is { } h && (h.Distance < 0.001f || MathF.Abs(Vector3.Dot(p - h.Point, h.Normal)) >= 0.7f * h.Distance);
 
     private void TuckIn(OverGear over, List<Mesh> skin, float skinSign)
     {
@@ -125,7 +183,7 @@ public sealed partial class Garment
         List<Vector3> p = [];
         List<int> t = [];
         List<(Mesh Mesh, int Triangle)> owner = [];
-        foreach (var m in gear.Meshes.Where(m => !IsSkin(m)))
+        foreach (var m in gear.Meshes.Where(m => !IsSkin(m, over.Skins)))
         {
             new ClothCutter(m, sign).Collect(p, t);
             owner.AddRange(Enumerable.Range(0, m.TriCount).Select(x => (m, x)));
@@ -447,6 +505,17 @@ public sealed partial class Garment
             }
         });
         var skin = _body?.Build(_left, _settings.Release) ?? [];
+        // Whatever skin the outfit showed has to stay in some form. Where the body turned out not to cover it, it comes back.
+        if (_replaced.Count > 0)
+        {
+            var now = Surface(skin, _bodySign);
+            foreach (var m in _replaced.Select(m => m.Clone()))
+            {
+                m.Filter(x => Enumerable.Range(0, 3).Any(k => !Over(now, m.Position(m.Tris[3 * x + k]))));
+                if (m.TriCount > 0)
+                    skin.Add(m);
+            }
+        }
         skin.AddRange(_joints.Select(j => j.Build(_left)).Where(m => m != null)!);
         return new Mdl
         {

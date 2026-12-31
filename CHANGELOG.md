@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.3.0
+- Fixed: on outfits that show a lot of skin, strips of the body could disappear after any rip, for example around the hips and thighs.
+- Fixed: nail shapes and other options switched off in Penumbra could turn up on torn gear.
+- Fixed: outfits that bring skin with a material of their own had that skin torn like cloth.
+- The picture of your gear leaves out the parts of bare arms and legs that the game hides.
+- The report lists which materials count as cloth and which as skin.
+
 ## 0.9.2.0
 - **Sewing.** Turn on **Sew rips up by hand** in **Gear and repair** for a new tab with a small sewing game. A good seam makes the piece harder to rip from then on, and a poor one easier.
 - **Thread and quests.** Optional: sewing can use up thread. You earn it with small quests, such as finishing a duty, visiting a place, defeating enemies or completing a FATE. Repairing your items can fill it up again. Quests can be swapped twice a day, and finishing one gives a swap back.
