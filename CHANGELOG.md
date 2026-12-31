@@ -1,8 +1,9 @@
 # Changelog
 
-## 0.9.3.0
+## 0.9.4.0
 - Fixed: on outfits that show a lot of skin, strips of the body could disappear after any rip, for example around the hips and thighs.
 - Fixed: nail shapes and other options switched off in Penumbra could turn up on torn gear.
+- Fixed: outfits built on the same body mod as yours keep the body they bring. Before, parts of it were swapped for yours, which left steps and holes if the two were shaped a little differently.
 - Fixed: outfits that bring skin with a material of their own had that skin torn like cloth.
 - The picture of your gear leaves out the parts of bare arms and legs that the game hides.
 - The report lists which materials count as cloth and which as skin.

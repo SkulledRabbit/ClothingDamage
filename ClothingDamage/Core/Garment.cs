@@ -103,17 +103,6 @@ public sealed partial class Garment
             if (b.Meshes.Where(IsSkin).GroupBy(m => m.Material).MaxBy(g => g.Sum(m => m.Count)) is { } main)
                 bare.Add(([..main], hidden));
         }
-        if (painted.Count > 0)
-        {
-            // Only fill in what it leaves out, or the two would flicker.
-            var paint = Surface(painted, _sign);
-            foreach (var (meshes, _) in bare)
-            {
-                foreach (var m in meshes)
-                    m.Filter(x => Enumerable.Range(0, 3).Any(k => !Over(paint, m.Position(m.Tris[3 * x + k]))));
-                meshes.RemoveAll(m => m.TriCount == 0);
-            }
-        }
         if (over != null)
             TuckIn(over, bare.Where(b => b.Hidden == null).SelectMany(b => b.Meshes).ToList(), sign);
 
@@ -140,6 +129,28 @@ public sealed partial class Garment
                 limbs.AddRange(taken);
                 (limbsElsewhere ? elsewhere : skin).AddRange(taken);
             }
+        // Skin that already is the installed body stays too. Mods adjust it to their outfit, so swapping parts of it for the
+        // installed one would leave steps and gaps where the two meet.
+        if (isTop || limbs.Count == 0)
+        {
+            var installed = bare.SelectMany(b => b.Meshes).Select(m => Kind(m.Material)).ToHashSet();
+            if (ownSkin.Any(m => installed.Contains(Kind(m.Material))))
+            {
+                painted.AddRange(ownSkin);
+                ownSkin.Clear();
+            }
+        }
+        if (painted.Count > 0)
+        {
+            // The body only fills in what is missing.
+            var there = Surface(painted, _sign);
+            FitTo(skin, there);
+            own = there;
+            foreach (var m in skin.Concat(elsewhere))
+                m.Filter(x => Enumerable.Range(0, 3).Any(k => !Over(there, m.Position(m.Tris[3 * x + k]), 0.026f)));
+            skin.RemoveAll(m => m.TriCount == 0);
+            elsewhere.RemoveAll(m => m.TriCount == 0);
+        }
         _keptSkin = [..painted, ..ownSkin];
         _joints = Joint.Find(skin);
         if (skin.Count == 0 || !HasCloth)
@@ -168,8 +179,62 @@ public sealed partial class Garment
     /// Whether this skin lies above or below a point, not merely beside it. Where one body model ends a little earlier than the
     /// other, the closest skin is its edge, and taking that for a match leaves a gap to look through.
     /// </summary>
-    private static bool Over(Bvh skin, Vector3 p)
-        => skin.Nearest(p, 0.025f) is { } h && (h.Distance < 0.001f || MathF.Abs(Vector3.Dot(p - h.Point, h.Normal)) >= 0.7f * h.Distance);
+    private static bool Over(Bvh skin, Vector3 p, float reach = 0.025f)
+        => skin.Nearest(p, reach) is { } h && (h.Distance < 0.001f || MathF.Abs(Vector3.Dot(p - h.Point, h.Normal)) >= 0.7f * h.Distance);
+
+    /// <summary> Which body a skin material belongs to, whatever race the model was made for. </summary>
+    private static string Kind(string material)
+    {
+        var n = Name(material);
+        return n.StartsWith("mt_c") && n.Length > 8 ? n[8..] : n;
+    }
+
+    /// <summary> Let the body meet skin that stays: it takes on that shape where both are, and goes back to its own further away. </summary>
+    private static void FitTo(List<Mesh> skin, Bvh there)
+    {
+        Dictionary<(int, int, int), int> index = [];
+        List<Vector3> at = [], normal = [];
+        List<HashSet<int>> near = [];
+        var maps = skin.Select(m => Enumerable.Range(0, m.Count).Select(v =>
+        {
+            var key = Weld.Key(m.Position(v));
+            if (!index.TryGetValue(key, out var i))
+            {
+                index[key] = i = at.Count;
+                at.Add(m.Position(v));
+                normal.Add(m.Normal(v));
+                near.Add([]);
+            }
+            return i;
+        }).ToArray()).ToList();
+        foreach (var (m, map) in skin.Zip(maps))
+            for (var t = 0; t < m.TriCount; ++t)
+                for (var k = 0; k < 3; ++k)
+                {
+                    int a = map[m.Tris[3 * t + k]], b = map[m.Tris[3 * t + (k + 1) % 3]];
+                    near[a].Add(b);
+                    near[b].Add(a);
+                }
+        var off = new Vector3[at.Count];
+        var set = new bool[at.Count];
+        Parallel.For(0, at.Count, i =>
+        {
+            // A hair below, so that the two don't flicker.
+            if (Over(there, at[i]) && there.Nearest(at[i], 0.025f) is { } h && Vector3.Dot(h.Normal, normal[i]) > 0.2f)
+                (off[i], set[i]) = (h.Point - h.Normal * 3e-4f - at[i], true);
+        });
+        for (var round = 0; round < 24; ++round)
+        {
+            var from = (Vector3[])off.Clone();
+            for (var i = 0; i < off.Length; ++i)
+                if (!set[i] && near[i].Count > 0)
+                    off[i] = near[i].Aggregate(Vector3.Zero, (s, j) => s + from[j]) / near[i].Count * 0.94f;
+        }
+        foreach (var (m, map) in skin.Zip(maps))
+            for (var v = 0; v < m.Count; ++v)
+                if (off[map[v]].LengthSquared() > 1e-10f)
+                    m.SetPosition(v, m.Position(v) + off[map[v]]);
+    }
 
     private void TuckIn(OverGear over, List<Mesh> skin, float skinSign)
     {
