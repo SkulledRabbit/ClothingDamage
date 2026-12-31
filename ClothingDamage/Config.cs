@@ -4,6 +4,9 @@ using ClothingDamage.Core;
 
 namespace ClothingDamage;
 
+/// <summary> What the entry in the server info bar follows. </summary>
+public enum BarShows { Material, Durability, Lower }
+
 public enum Role { Tank, Healer, Melee, PhysicalRanged, Caster, CraftingGathering }
 
 /// <summary> A status shown once this much of the gear, or of one piece, is torn. </summary>
@@ -66,6 +69,17 @@ public sealed class Config : IPluginConfiguration
     public List<Quest> Quests = [];
     public SwapCount Swaps = new();
     public bool Highlight = true;
+    /// <summary> An entry in the server info bar that opens the window. </summary>
+    public bool InfoBar;
+    public BarShows BarShows;
+    /// <summary> Show a panel while the mouse is over the entry. </summary>
+    public bool BarFigure = true;
+    /// <summary> Show the figure on screen when gear gets low. </summary>
+    public bool OnScreen;
+    /// <summary> Done placing it, so the mouse goes through and it only appears when it should. </summary>
+    public bool OnScreenLocked;
+    /// <summary> In percent, for the average of all pieces and for each single one. 0 is never. </summary>
+    public int OnScreenTotal = 60, OnScreenPiece = 40;
     /// <summary> Let other plugins tear and repair gear. </summary>
     public bool AllowPlugins = true;
 

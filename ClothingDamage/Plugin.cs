@@ -24,6 +24,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IFateTable Fates { get; private set; } = null!;
     [PluginService] internal static IAetheryteList Aetherytes { get; private set; } = null!;
     [PluginService] internal static IGameGui Gui { get; private set; } = null!;
+    [PluginService] internal static IDtrBar Bar { get; private set; } = null!;
     [PluginService] internal static ITextureProvider Textures { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
@@ -33,6 +34,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly Figure _figure;
     private readonly Ipc _ipc;
     private readonly Errands _errands;
+    private readonly InfoBar _bar;
 
     public Plugin()
     {
@@ -45,7 +47,10 @@ public sealed class Plugin : IDalamudPlugin
         _figure = new Figure(_destroyer, (w, h, p) => Textures.CreateFromRaw(RawImageSpecification.Rgba32(w, h), p, "Clothing Damage picture"), Log);
         _settings = new SettingsWindow(config, _destroyer, _errands, _figure, game, Data, Textures, () => Interface.SavePluginConfig(config));
         _windows.AddWindow(_settings);
+        _bar = new InfoBar(config, _destroyer, Bar, Framework, Client, Log, () => Gui.GetAddonByName("_DTR") is { IsNull: false } d && d.Scale > 0 ? d.Scale : 1,
+            _settings.Toggle);
         Interface.UiBuilder.Draw += _windows.Draw;
+        Interface.UiBuilder.Draw += _bar.Draw;
         Interface.UiBuilder.OpenConfigUi += _settings.Toggle;
         Interface.UiBuilder.OpenMainUi += _settings.Toggle;
         Commands.AddHandler(Command, new CommandInfo(OnCommand)
@@ -81,6 +86,8 @@ public sealed class Plugin : IDalamudPlugin
     {
         Commands.RemoveHandler(Command);
         Interface.UiBuilder.Draw -= _windows.Draw;
+        Interface.UiBuilder.Draw -= _bar.Draw;
+        _bar.Dispose();
         Interface.UiBuilder.OpenConfigUi -= _settings.Toggle;
         Interface.UiBuilder.OpenMainUi -= _settings.Toggle;
         _windows.RemoveAllWindows();

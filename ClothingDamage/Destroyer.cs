@@ -27,6 +27,8 @@ public sealed class Destroyer : IDisposable
         public uint TuckedWith;
         // Whether this top or these trousers have cloth where gloves or boots go. Null until someone looked.
         public bool? HasLimbs;
+        // The area it covers, in square metres. Null until someone looked.
+        public float? Covered;
     }
 
     // Torn gloves show the sleeves inside them, and torn boots the trouser legs. For that the piece beneath is tucked in
@@ -58,6 +60,7 @@ public sealed class Destroyer : IDisposable
     // Particular rips to take back.
     private readonly List<(Slot Slot, Rip Rip)> _close = [];
     private readonly Seams _seams = new();
+    private Task? _measuring;
     // How many rips fewer than its durability asks for a piece has, because of sewing or tearing by hand.
     private readonly Dictionary<(int, uint), int> _offset = [];
     private readonly (uint Item, float Durability)?[] _worn = new (uint, float)?[5];
@@ -172,7 +175,7 @@ public sealed class Destroyer : IDisposable
         if (!Close(slot, rip))
             return false;
         // With durability, only this rip should go now. The new strength counts for what is lost from here on.
-        int Asked() => _worn[slot] is { } w ? Profile.RipsAt(w.Durability, Strength(slot)) : 0;
+        int Asked() => _worn[slot] is { } w ? Profile.RipsAt(w.Durability, Strength(slot), Slots[slot].Covered) : 0;
         var before = Asked();
         _seams.Add(slot, Slots[slot].Equipped, bonus);
         Shift(slot, Asked() - before);
@@ -181,6 +184,16 @@ public sealed class Destroyer : IDisposable
 
     /// <summary> How much damage it takes to rip this piece, compared to normal. </summary>
     public float Strength(int slot) => _seams.Strength(slot, Slots[slot].Equipped);
+
+    /// <summary> How much of a piece is left, from 1 to 0, or null if there is nothing that could be torn. </summary>
+    /// <param name="scaled"> Reach 0 at the point where the piece is destroyed. </param>
+    public float? Cloth(int slot, bool scaled = false)
+    {
+        var s = Slots[slot];
+        if ((s.Equipped & 0xFFFF) == 0 || s.Problem != null)
+            return null;
+        return s.Destroyed ? 0 : scaled ? Math.Clamp(1 - (1 - s.Remaining) / (1 - _config.DestroyedAtPercent / 100f), 0.01f, 1) : s.Remaining;
+    }
 
     public void ForgetSeams() => _seams.Clear();
 
@@ -272,6 +285,8 @@ public sealed class Destroyer : IDisposable
                 WatchSanctuary();
                 UpdateStatus();
             }
+            if (_frame % 20 == 10)
+                Measure(player.Address);
             _moodles.Tick();
             WatchReload(player.Address);
             Next(player.Address);
@@ -517,6 +532,26 @@ public sealed class Destroyer : IDisposable
         }
     }
 
+    /// <summary> Find out how large each piece is, for profiles that need it. </summary>
+    private void Measure(nint player)
+    {
+        if (!Profile.FitToSize || _measuring is { IsCompleted: false } || DateTime.UtcNow - _changed < TimeSpan.FromSeconds(0.5) || Game.Loading(player))
+            return;
+        var todo = Enumerable.Range(0, 5).Where(i => Slots[i].Covered == null && Slots[i].Equipped == Game.Equipped(player, i) && Slots[i].WaitFrames < 0 && Usable(player, i)).Select(i => Slots[i]).ToArray();
+        if (todo.Length == 0)
+            return;
+        _measuring = Task.Run(() =>
+        {
+            foreach (var s in todo)
+                try { s.Covered = Garment.CoveredBy(_game.Load(s.Source!.ActualPath), s.Source.Skins.Value); }
+                catch (Exception e)
+                {
+                    _log.Warning(e, "Could not measure a piece of gear, so it counts as a large one");
+                    s.Covered = Size.Full;
+                }
+        });
+    }
+
     /// <param name="damage"> Well sewn pieces are damaged less often. </param>
     private int Pick(IEnumerable<int> options, bool damage = false)
     {
@@ -581,9 +616,9 @@ public sealed class Destroyer : IDisposable
         if (FollowsItems)
             for (var i = 0; i < 5; ++i)
             {
-                if (!_config.Slots[i] || _worn[i] is not { } worn)
+                if (!_config.Slots[i] || _worn[i] is not { } worn || profile.FitToSize && Slots[i].Covered == null)
                     continue;
-                var want = Math.Clamp(profile.RipsAt(worn.Durability, Strength(i)) - _offset.GetValueOrDefault((i, Slots[i].Equipped)), 0, 200);
+                var want = Math.Clamp(profile.RipsAt(worn.Durability, Strength(i), Slots[i].Covered) - _offset.GetValueOrDefault((i, Slots[i].Equipped)), 0, 200);
                 var s = Slots[i];
                 if ((want != s.Rips.Count || plan.ContainsKey(i)) && !(s.Destroyed && want > s.Rips.Count) && Usable(player, i))
                     For(i).Target = want;
@@ -683,7 +718,9 @@ public sealed class Destroyer : IDisposable
 
             garment.DropLoose = loose;
             // Durability has to match exactly. Otherwise a few extra rips are allowed, because the last bits can be stubborn.
-            var most = work.Target != null ? profile.RipsToDestroy : profile.RipsToDestroy * 3 / 2 + 1;
+            // Measured before for durability, because the target depends on it. It has to be the same number here.
+            var planned = profile.Rips(slot.Covered ?? garment.Covered);
+            var most = work.Target != null ? planned : planned * 3 / 2 + 1;
             // Those drawn by hand can be tiny, so only what is left counts for them.
             int Usual() => rips.Count(r => !r.Drawn);
             bool Gone() => Usual() >= most || garment.Remaining <= destroyedAt;
@@ -717,7 +754,7 @@ public sealed class Destroyer : IDisposable
             }
             for (var i = 0; i < add && !gone; ++i)
             {
-                if (garment.NextRip(rng, Usual(), profile.RipsToDestroy, destroyedAt, profile.SizeFactor,
+                if (garment.NextRip(rng, Usual(), planned, destroyedAt, profile.SizeFactor,
                         (i < work.Add.Count ? work.Add[i] : null) ?? mix.Pick(rng)) is { } rip)
                 {
                     rips.Add(rip);
@@ -890,7 +927,7 @@ public sealed class Destroyer : IDisposable
         for (var i = 0; i < 5; ++i)
         {
             var s = Slots[i];
-            lines.Add($"{Game.SlotNames[i]}: e{Game.Equipped(p, i) & 0xFFFF:D4}, durability {(_worn[i] is { } w ? $"{w.Durability:P1}" : "?")}, {s.Rips.Count} rips{(s.Garment != null ? $" ({s.Garment.Vertices} vertices, merged {s.Garment.Merged}x)" : "")}, {s.Remaining:P0} left, strength {Strength(i):P0}{(s.Destroyed ? ", destroyed" : "")}{(s.TuckedWith != 0 ? ", fitted together" : "")}, built in {s.BuildMs} ms, {(s.Reload.Length > 0 ? s.Reload : "no reload yet")}{(s.Garment != null ? $", squeeze {s.Garment.Squeeze * 1000:F1} mm" : "")}{(s.Problem != null ? $", problem: {s.Problem}" : "")}");
+            lines.Add($"{Game.SlotNames[i]}: e{Game.Equipped(p, i) & 0xFFFF:D4}, durability {(_worn[i] is { } w ? $"{w.Durability:P1}" : "?")}, {s.Rips.Count} rips{(s.Garment != null ? $" ({s.Garment.Vertices} vertices, merged {s.Garment.Merged}x)" : "")}, {s.Remaining:P0} left, covers {((s.Covered ?? s.Garment?.Covered) is { } area ? $"{area:F2} m2, {Profile.Rips(area)} to destroy" : "?")}, strength {Strength(i):P0}{(s.Destroyed ? ", destroyed" : "")}{(s.TuckedWith != 0 ? ", fitted together" : "")}, built in {s.BuildMs} ms, {(s.Reload.Length > 0 ? s.Reload : "no reload yet")}{(s.Garment != null ? $", squeeze {s.Garment.Squeeze * 1000:F1} mm" : "")}{(s.Problem != null ? $", problem: {s.Problem}" : "")}");
             if (s.Source != null)
                 lines.Add($"    {s.Source.GamePath} | {Path.GetFileName(s.Source.ActualPath)} | bodies: {string.Join(", ", s.Source.Bodies.Select(b => $"{Path.GetFileName(b.Path)} (c{b.Race:D4})"))} | hidden: {(s.Source.Hidden.Count == 0 ? "none" : string.Join(", ", s.Source.Hidden.Select(h => $"{Path.GetFileName(h.Model.Path)} (c{h.Model.Race:D4}) [{string.Join(" ", h.Attributes)}]")))}");
             if (s.Garment != null)

@@ -198,6 +198,32 @@ public sealed class SettingsWindow : Window
         {
             Say(_destroyer.LastError, Warn);
         }
+        Title("Gear display");
+        var shows = (int)_config.BarShows;
+        if (Pick("Follows", ref shows, "How much material is left\0Item durability\0Whichever is lower\0"))
+        {
+            _config.BarShows = (BarShows)shows;
+            _save();
+        }
+        Tip("What the numbers and colours below are about");
+        Check("Show my gear in the server info bar", ref _config.InfoBar, "Adds an entry next to the clock with the condition of your worst piece. Click it to open this window");
+        if (_config.InfoBar)
+        {
+            ImGui.Indent();
+            Check("Show details when I point at it", ref _config.BarFigure, "A figure and the condition of every piece. Pieces turn yellow, then orange and red, and blink once they're destroyed or broken");
+            ImGui.Unindent();
+        }
+        Check("Show the figure on screen when my gear gets low", ref _config.OnScreen);
+        if (_config.OnScreen)
+        {
+            ImGui.Indent();
+            Slider("All gear below", ref _config.OnScreenTotal, 0, 100, _config.OnScreenTotal == 0 ? "off" : "%d%%", "The average of everything you're wearing");
+            Slider("Any piece below", ref _config.OnScreenPiece, 0, 100, _config.OnScreenPiece == 0 ? "off" : "%d%%", "Either of these two is enough to make it appear");
+            Check("Click through", ref _config.OnScreenLocked, "Turn this on once the figure is where you want it. The mouse then goes right through it, and it only appears when your gear is low");
+            if (!_config.OnScreenLocked)
+                Wrapped("The figure is on screen now. Drag it where you want it, pull its corner to resize it, then turn on Click through.");
+            ImGui.Unindent();
+        }
     }
 
     private void Sharing()
@@ -217,6 +243,18 @@ public sealed class SettingsWindow : Window
             Say($"Not shared: {_destroyer.Store.Problem}", Warn);
     }
 
+    private void FitToSize(Profile p)
+    {
+        Check("Fewer rips for smaller gear", ref p.FitToSize, "The number above is then for something like a full coat or a robe.\nThe less a piece covers, the fewer rips it takes to destroy it");
+        if (!p.FitToSize)
+            return;
+        var now = Enumerable.Range(0, 5).Where(i => (_destroyer.Slots[i].Equipped & 0xFFFF) != 0 && _destroyer.Slots[i] is { Problem: null, Covered: not null })
+            .Select(i => $"{Game.SlotNames[i]} {p.Rips(_destroyer.Slots[i].Covered)}").ToList();
+        ImGui.Indent();
+        Wrapped(now.Count > 0 ? $"What you're wearing now: {string.Join(", ", now)}" : "This shows the numbers for your gear once this setting is used by your current job.");
+        ImGui.Unindent();
+    }
+
     private void Edit(Profile p)
     {
         Check("Rip this gear", ref p.Enabled);
@@ -230,7 +268,8 @@ public sealed class SettingsWindow : Window
         }
         if (p.Mode is TriggerMode.Durability)
         {
-            Slider("Rips to destroy a piece", ref p.RipsToDestroy, 1, 60, "%d", "With 8, a piece at 75% durability has 2 rips, and at 0% it's gone");
+            Slider("Rips to destroy a piece", ref p.RipsToDestroy, 1, 100, p.FitToSize ? "up to %d" : "%d", "With 8, a piece at 75% durability has 2 rips, and at 0% it's gone");
+            FitToSize(p);
             Slider("Size of rips", ref p.SizeFactor, 0.4f, 2, "Above 1 destroys gear sooner");
             ImGui.Spacing();
             Wrapped(p.Describe());
@@ -256,7 +295,8 @@ public sealed class SettingsWindow : Window
         Slider("Show after", ref p.ShowAfter, 1, 30, p.ShowAfter == 1 ? "every rip" : "%d saved-up rips",
             "Saves rips up and shows them together, so your gear changes less often.\nAny left over appear when combat ends");
         Slider("Rips when I die", ref p.DeathRips, 0, 30, p.DeathRips == 0 ? "none" : "%d", "Added on top of the rips from the health you lost");
-        Slider("Rips to destroy a piece", ref p.RipsToDestroy, 1, 60, "about %d", "Rips are sized so a piece is gone after roughly this many");
+        Slider("Rips to destroy a piece", ref p.RipsToDestroy, 1, 100, p.FitToSize ? "up to %d" : "about %d", "Rips are sized so a piece is gone after roughly this many");
+        FitToSize(p);
         Slider("Size of rips", ref p.SizeFactor, 0.4f, 2, "Above 1 destroys gear sooner");
         Check("Healing repairs gear", ref p.HealRepairs, "Counts health you actually regain, so overhealing doesn't count. Being raised doesn't either");
         if (p.HealRepairs)

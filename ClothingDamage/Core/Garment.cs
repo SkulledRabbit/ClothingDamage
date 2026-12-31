@@ -29,6 +29,12 @@ public sealed partial class Garment
     private readonly float _sign, _bodySign;
     private readonly TearSettings _settings;
     private readonly float _wholeArea;
+    /// <summary> The area this piece covers, in square metres. </summary>
+    public float Covered { get; }
+
+    /// <summary> The same for gear that nothing else is known about yet. </summary>
+    public static float CoveredBy(byte[] gear, IReadOnlySet<string>? skins) => Size.Covered(Mdl.Read(gear).Meshes.Where(m => !IsSkin(m, skins)));
+
     private Bvh _left;
     private ClothCutter[] _cut = [];
     private readonly List<Rip> _applied = [];
@@ -109,6 +115,7 @@ public sealed partial class Garment
         List<Vector3> p = [];
         List<int> t = [];
         List<(Mesh Mesh, int Triangle)> owner = [];
+        Covered = Size.Covered(_cloth);
         foreach (var m in _cloth)
         {
             var before = t.Count;
@@ -308,7 +315,7 @@ public sealed partial class Garment
     {
         // Late or overlapping rips remove less than planned, so each one also makes up for what is missing.
         var goal = 1 - (1 - destroyedAt) * Math.Min(1, (done + 1) / (float)Math.Max(1, total));
-        var area = MathF.Max(Remaining - goal, 0.25f * (1 - destroyedAt) / Math.Max(1, total)) * _wholeArea;
+        var area = MathF.Max(Remaining - goal, 0.06f * (1 - destroyedAt) / Math.Max(1, total)) * _wholeArea;
         var radius = Math.Clamp(MathF.Sqrt(area / MathF.PI) * sizeFactor, 0.012f, 0.2f);
         return style is RipStyle.Claw && Claw(rng, radius) is { } claw ? claw : RandomRip(rng, radius * 0.85f, radius * 1.15f, style is not RipStyle.Hole);
     }

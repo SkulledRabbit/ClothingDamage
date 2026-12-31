@@ -55,11 +55,15 @@ Optional:
 | `/clothingdamage repair` | Repair everything |
 | `/clothingdamage report` | Write technical details to `/xllog` |
 
+You can also open it from the server info bar, next to the clock: turn on **Show my gear in the server info bar** in the **Status** tab. The entry shows your worst piece, for example "Material 82%". Point at it for a small figure and two numbers for each piece: how much of its material is left, and the item's durability. **Follows** decides which of them the entry, the bars and the colours are about, or that it's always the lower one. Pieces turn yellow, then orange and red, and blink once they're destroyed or broken. Gear that is hidden or not worn is see-through on the figure.
+
+The figure can also appear on screen by itself when your gear gets low. Turn on **Show the figure on screen when my gear gets low**, and set how low all of your gear together or any single piece has to be. Drag it where you want it, pull its corner to resize it, then turn on **Click through**. From then on the mouse goes right through it, and it only appears when it should.
+
 Slots are `head`, `body`, `hands`, `legs` and `feet`. Up to 20 rips can be added at once.
 
 | Tab | What's in it |
 |---|---|
-| **Status** | How torn each piece is, buttons to rip and repair, and at the bottom how many rips are pending and what they're waiting for |
+| **Status** | How torn each piece is, buttons to rip and repair, and how many rips are pending and what they're waiting for. Also the entry in the server info bar and the figure on screen |
 | **Damage** | When rips happen: the default for everyone, and roles or jobs with their own settings |
 | **Gear and repair** | Which gear can be torn, kinds of rips, loose cloth, when a piece is destroyed, and what repairs it |
 | **Draw tears** | Tear your gear yourself by drawing on it |
@@ -169,6 +173,18 @@ A mesh can have at most 65,535 vertices, and every rip adds some. When a mesh ge
 ### 8. Destroying a piece
 
 A piece is destroyed when less than a set share of its cloth is left (25% by default), or when it has had clearly more rips than it should need. In durability mode, it's destroyed when it reaches the set number of rips. The default body model then takes its place.
+
+**Fewer rips for smaller gear** makes that number depend on the piece, so that a few straps don't take as many as a robe. The plugin divides the space around the gear into cubes of 2 cm and counts those with cloth in them. That gives the area the piece covers, and unlike adding up all triangles, it doesn't count linings and thick armour several times. A piece of 1.4 square metres or more, such as a long coat, takes the full number. Smaller ones take fewer: `number × (area ÷ 1.4) ^ 0.75`, but at least 3.
+
+| Example | Covers about | Out of 60 | Out of 100 |
+|---|---|---|---|
+| Long coat | 1.2 m² | 53 | 89 |
+| Shirt or trousers | 0.55 m² | 30 | 50 |
+| Boots | 0.25 m² | 16 | 27 |
+| Gloves | 0.12 m² | 10 | 16 |
+| A few straps | 0.04 m² | 4 | 7 |
+
+The **Damage** tab shows the numbers for what you're wearing. Rips are sized to match, so they look about the same on small and large gear.
 
 Each set of gear also has rules about what it hides, such as a helmet hiding your hair. Destroyed gear gets the rules of ordinary clothes that hide nothing. Torn helmets keep their own rules except for the ones that hide your head, and torn gloves and boots all except those that hide sleeves and trouser legs.
 
@@ -332,6 +348,8 @@ On other systems, add `-p:DalamudLibPath=/path/to/dalamud/` with the slash at th
 | `Plugin.cs`, `SettingsWindow.cs`, `Config.cs` | Start-up, commands, settings |
 | `SewingTab.cs`, `TearTab.cs`, `Figure.cs`, `Style.cs` | The sewing and drawing tabs, the picture in them, the look of the window |
 | `Errands.cs`, `Core/Quests.cs` | Thread, and the quests that earn it |
+| `InfoBar.cs`, `OnScreen.cs`, `Core/Person.cs`, `Core/Doll.cs` | The entry in the server info bar, its panel, and the figure on screen |
+| `Core/Size.cs` | How much a piece of gear covers |
 | `Ipc.cs` | What other plugins can ask for |
 | `Destroyer.cs` | Turns damage into rips and keeps the character up to date |
 | `Game.cs`, `Moodles.cs` | Everything that talks to the game and to other plugins |

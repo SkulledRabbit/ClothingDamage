@@ -23,6 +23,8 @@ public sealed class Profile
     /// <summary> Rips are saved up and shown together once there are this many. </summary>
     public int ShowAfter = 1;
     public int RipsToDestroy = 12;
+    /// <summary> That number is for the largest gear, and smaller pieces need fewer. </summary>
+    public bool FitToSize;
     public float SizeFactor = 1;
     /// <summary> Health marks count again as soon as health is back above them, instead of only at full health. </summary>
     public bool RearmAbove;
@@ -45,7 +47,12 @@ public sealed class Profile
 
     /// <summary> How many rips a piece should have at this durability, from 0 to 1. </summary>
     /// <param name="strength"> Compared to gear that was never sewn. </param>
-    public int RipsAt(float durability, float strength = 1) => Math.Clamp((int)((1 - durability) / strength * RipsToDestroy + 1e-3f), 0, RipsToDestroy);
+    /// <param name="covered"> See <see cref="Rips"/>. </param>
+    public int RipsAt(float durability, float strength = 1, float? covered = null) => Math.Clamp((int)((1 - durability) / strength * Rips(covered) + 1e-3f), 0, Rips(covered));
+
+    /// <summary> How many rips destroy a piece. </summary>
+    /// <param name="covered"> The area it covers, if that is known. </param>
+    public int Rips(float? covered) => FitToSize && covered is { } c ? Size.Rips(RipsToDestroy, c) : RipsToDestroy;
 
     public string Describe()
     {
@@ -53,7 +60,7 @@ public sealed class Profile
             return "Off.";
         var n = RipsPerStep == 1 ? "1 rip" : $"{RipsPerStep} rips";
         if (Mode is TriggerMode.Durability)
-            return $"Each piece follows its own durability: 1 rip for every {100f / RipsToDestroy:0.#}% lost, and repairing the item removes them.";
+            return $"Each piece follows its own durability: {(FitToSize ? $"up to {RipsToDestroy} rips by the time it reaches 0%, fewer for small pieces" : $"1 rip for every {100f / RipsToDestroy:0.#}% lost")}, and repairing the item removes them.";
         if (Mode is TriggerMode.TotalLost)
             return Range is var (low, high) && low < high
                 ? $"{n} for every {low}% to {high}% of your max health lost, added up over all hits. The amount is random each time."
