@@ -307,14 +307,14 @@ public sealed class Destroyer : IDisposable
     /// <summary> Bring a destroyed piece back as if it was made again. </summary>
     /// <param name="open"> How many rips stay, because that many seams didn't hold. Never so many that it's nearly gone again. </param>
     /// <returns> How many rips stay, or null if it isn't destroyed anymore. </returns>
-    public int? Remake(int slot, int open, float bonus)
+    public (int Open, float Strength)? Remake(int slot, int open, float bonus)
     {
         if (Ruin(slot) is not { } s || s.Rips.Any(Closing))
             return null;
         // The smallest ones, which look the most like a seam that came apart.
         static float Size(Rip r) => r.More.Prepend(r.Path).Sum(l => l.Sum(p => p.Radius * p.Radius) + l.Zip(l.Skip(1)).Sum(p => System.Numerics.Vector3.Distance(p.First.Point, p.Second.Point) * p.First.Radius));
         open = Math.Clamp(open, 0, s.Rips.Count / 3);
-        if (Layers?.Top(slot) is var (gear, _))
+        if (Lost(slot) is var (gear, _, _))
         {
             var rest = s.Rips.OrderBy(Size).Take(open).ToList();
             Revive(slot, rest);
@@ -322,7 +322,7 @@ public sealed class Destroyer : IDisposable
             _seams.Add(slot, gear, bonus);
             if (FollowsItems && _worn[slot] is { } at)
                 _offset[(slot, gear)] = Profile.RipsAt(Share(slot, at.Durability), _seams.Strength(slot, gear), s.Covered) - open;
-            return open;
+            return (open, _seams.Strength(slot, gear));
         }
         var close = s.Rips.OrderBy(Size).Skip(open).ToList();
         _close.AddRange(close.Select(r => (s, r)));
@@ -332,7 +332,7 @@ public sealed class Destroyer : IDisposable
         // With durability, it stays like this until more is lost. Every closed rip is counted once more when it's taken out.
         if (FollowsItems && _worn[slot] is { } w)
             _offset[(slot, s.Equipped)] = Profile.RipsAt(w.Durability, Strength(slot), s.Covered) - open - close.Count;
-        return open;
+        return (open, Strength(slot));
     }
 
     /// <summary> How much damage it takes to rip this piece, compared to normal. </summary>
@@ -1211,16 +1211,22 @@ public sealed class Destroyer : IDisposable
             Game.ReloadSlot(me.Address, slot);
     }
 
-    /// <summary> The destroyed piece that can be made again: the gear that a layer stands in for, or what is worn. </summary>
+    /// <summary> What comes back next while a layer is showing. </summary>
+    private (uint Equipped, ushort Race, int Level)? Lost(int slot) => Layers?.Lost(slot).Cast<(uint, ushort, int)?>().FirstOrDefault();
+
+    /// <summary> How many pieces have to be made again until the gear itself is back. </summary>
+    public int Ruins(int slot) => Ruin(slot) == null ? 0 : Math.Max(1, Layers?.Lost(slot).Count() ?? 1);
+
+    /// <summary> The destroyed piece that can be made again: what was lost last while a layer is showing, or what is worn. </summary>
     public Slot? Ruin(int slot)
-        => Layers?.Top(slot) is var (gear, race) ? _wardrobe.GetValueOrDefault((slot, gear, race)) is { Destroyed: true, Rips.Count: > 0 } top ? top : null
+        => Lost(slot) is var (gear, race, _) ? _wardrobe.GetValueOrDefault((slot, gear, race)) is { Destroyed: true, Rips.Count: > 0 } top ? top : null
             : Slots[slot] is { Destroyed: true, Rips.Count: > 0 } s ? s : null;
 
-    /// <summary> Bring the gear back that a layer stands in for. </summary>
+    /// <summary> Bring back what was lost last. </summary>
     /// <param name="keep"> The rips it still has. </param>
     private void Revive(int slot, List<Rip> keep)
     {
-        if (Layers?.Top(slot) is not var (gear, race))
+        if (Lost(slot) is not var (gear, race, level))
             return;
         if (keep.Count == 0)
             _wardrobe.Remove((slot, gear, race));
@@ -1229,7 +1235,7 @@ public sealed class Destroyer : IDisposable
             var old = _wardrobe[(slot, gear, race)];
             _wardrobe[(slot, gear, race)] = new Slot { Equipped = gear, Rips = keep, Covered = old.Covered, Item = old.Item, Condition = old.Condition, Restore = true };
         }
-        Layers!.Up(slot);
+        Layers!.Climb(slot, level);
     }
 
     /// <summary> Durability counts for all layers together, so each one gets its share of it. </summary>

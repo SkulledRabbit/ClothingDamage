@@ -516,6 +516,8 @@ public sealed partial class SettingsWindow
         Check("Remake destroyed gear", ref _config.Remake, "A destroyed piece can't be sewn rip by rip. Instead you lay out its parts and sew them together, which is harder");
         if (!Open(_config.Remake))
             return;
+        if (_config.UseLayers || Finding)
+            Check("One layer at a time", ref _config.RemakeByLayer, "With layers, remaking brings back the one you lost last, and you work your way up to the gear itself. Turned off, remaking once brings the gear back right away.\nHealing that repairs gear follows this too");
         Heading("When it's possible");
         var place = (int)_config.RemakePlace;
         if (Pick("Where", ref place, "Anywhere\0In towns and outposts\0In towns\0In an inn room, house or barracks\0", "Where destroyed gear can be remade. Sewing up single rips works anywhere.\nTowns include housing areas. Inn rooms, houses and barracks always count"))

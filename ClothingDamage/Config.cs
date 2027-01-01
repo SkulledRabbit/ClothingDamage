@@ -67,6 +67,8 @@ public sealed class Config : IPluginConfiguration
     public int SewBest = 50, SewWorst = 25;
     /// <summary> Destroyed pieces can't be sewn rip by rip, and have to be made again in a harder game. </summary>
     public bool Remake = true;
+    /// <summary> With layers, each one has to be made again, from the bottom up. Otherwise the gear itself comes back at once. </summary>
+    public bool RemakeByLayer = true;
     public int RemakeThread = 3;
     public RemakePlace RemakePlace = RemakePlace.Sanctuary;
     public bool RemakeNotFighting = true, RemakeNotInDuty = true;

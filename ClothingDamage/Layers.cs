@@ -192,6 +192,34 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
         destroyer.Keep();
     }
 
+    /// <summary> What can be brought back, in that order: destroyed layers from the bottom up, then the gear itself with level -1. </summary>
+    public IEnumerable<(uint Equipped, ushort Race, int Level)> Lost(int slot)
+    {
+        if (_on[slot] is not { Trying: false } on)
+            yield break;
+        if (config.RemakeByLayer)
+            for (var i = Math.Min(on.Level, Of(slot).Count) - 1; i >= 0; --i)
+                if (Key(Of(slot)[i]) is { } k && k != 0 && k != on.Key && k != on.Top.Equipped && destroyer.IsGone(slot, k))
+                    yield return (k, destroyer.Race, i);
+        yield return (on.Top.Equipped, on.Top.Race, -1);
+    }
+
+    /// <summary> Go back to a layer further up, or to the gear itself. Everything beneath it is whole again. </summary>
+    public void Climb(int slot, int level)
+    {
+        if (_on[slot] is not { } on)
+            return;
+        if (level < 0)
+        {
+            Up(slot);
+            return;
+        }
+        var all = Of(slot);
+        var stay = all.Take(level + 1).Select(Key).Append(on.Top.Equipped).ToHashSet();
+        destroyer.Drop(slot, all.Skip(level + 1).Select(l => Key(l) ?? 0).Where(k => k != 0 && !stay.Contains(k)).ToHashSet());
+        Put(slot, level, on.Top, false);
+    }
+
     /// <summary> Repaired as a whole. </summary>
     public void Mended(int slot)
     {

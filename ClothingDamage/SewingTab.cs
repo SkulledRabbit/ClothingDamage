@@ -131,9 +131,9 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
                 ImGui.TextUnformatted(Game.SlotNames[i]);
                 ImGui.SameLine(66 * U);
                 using (ImRaii.Disabled(why != null || !errands.CanRemake(i) || destroyer.Ruin(i)!.Rips.Any(destroyer.Closing)))
-                    if (Main("Remake", new Vector2(-1, 0)))
+                    if (Main(destroyer.Ruins(i) is > 1 and var more ? $"Remake (1 of {more})" : "Remake", new Vector2(-1, 0)))
                         StartRemake(i);
-                Tip(errands.Cut(i) ? "Lay out the parts and sew them together" : $"Lay out the parts and sew them together.\nUses {Errands.Spools(config.RemakeThread)}. You have {config.Thread}");
+                Tip($"Lay out the parts and sew them together{(destroyer.Ruins(i) > 1 ? ".\nThis brings back the layer you lost last. The one above it comes next" : "")}{(errands.Cut(i) ? "" : $".\nUses {Errands.Spools(config.RemakeThread)}. You have {config.Thread}")}");
             }
             if (config.NeedThread && config.RemakeThread > 0)
                 Say($"Each uses {Errands.Spools(config.RemakeThread)}. You have {config.Thread}.", config.Thread < config.RemakeThread ? Warn : null);
@@ -326,14 +326,17 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
             (_resultColor, _result) = (Warn, $"{(game.RanOut ? "Out of time. " : "")}{game.Quality:0} of 100, and it takes {config.RemakeFails}. It fell apart, so the piece stays destroyed.");
             return;
         }
-        var open = destroyer.Remake(game.Slot, game.Failed, SewingGame.Bonus(game.Quality, config.SewBest, config.SewWorst));
+        var layers = destroyer.Ruins(game.Slot);
+        var made = destroyer.Remake(game.Slot, game.Failed, SewingGame.Bonus(game.Quality, config.SewBest, config.SewWorst));
+        var open = made?.Open;
         var grade = SewingGame.GradeOf(game.Quality);
         _resultColor = open != null && grade >= Grade.Good ? Good : Warn;
-        var piece = destroyer.Strength(game.Slot) - 1;
+        var piece = (made?.Strength ?? 1) - 1;
         _result = open == null ? "This piece was already repaired."
             : $"{(game.RanOut ? "Out of time. " : "")}{Praise[(int)grade]} work, {game.Quality:0} of 100. "
             + (open > 0 ? $"{(open == 1 ? "1 rip is" : $"{open} rips are")} still open. " : "")
-            + (MathF.Abs(piece) < 0.005f ? "As strong as usual." : $"Takes {MathF.Abs(piece) * 100:0}% {(piece > 0 ? "more" : "less")} damage to rip.");
+            + (MathF.Abs(piece) < 0.005f ? "As strong as usual." : $"Takes {MathF.Abs(piece) * 100:0}% {(piece > 0 ? "more" : "less")} damage to rip.")
+            + (layers > 1 ? $" {layers - 1} more to remake." : "");
     }
 
     private void Play(SewingGame game)

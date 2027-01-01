@@ -203,7 +203,8 @@ Each set of gear also has rules about what it hides, such as a helmet hiding you
 - Options of a mod stay as they are in Penumbra unless you choose something else for the layer.
 - **Try on** shows a layer right away. It comes off again when you leave the tab.
 - All layers above the last one are ripped and sewn up like any other gear.
-- Repairing or remaking the piece puts it back on, and the layers beneath it are whole again. If healing repairs your gear, the layer is repaired first and the piece after that.
+- Repairing the piece puts it back on, and the layers beneath it are whole again.
+- Remaking goes up one layer at a time. With boots, socks and small clothes, you remake the socks first and then the boots. Turn off **One layer at a time** in **Remaking gear** to get the boots back right away. Healing that repairs your gear takes the same way.
 - With item durability, all layers share it. With boots, socks and small clothes, the boots are gone at 50% and the socks at 0%.
 - **Holes show the next layer.** From the first rip on, its model is built into the torn gear, with the body beneath it. The layer is always whole and can't be ripped until everything above it is destroyed. Because it's whole, it also shows where the gear leaves skin bare or ends sooner, such as a tall sock above a boot. Until the gear is gone, a layer has its undyed colours, because the game dyes everything in a slot the same.
 - The percentages in the info bar count all layers together.
@@ -306,9 +307,10 @@ Your result is the average of all seams, and counts for the piece's strength lik
 
 | Setting | At first | What it does |
 |---|---|---|
+| **One layer at a time** | On | Only with **Use layers**. Turned off, remaking once brings the gear itself back |
 | **Where** | Towns and outposts | Anywhere, towns and outposts, towns only, or only in an inn room, house or barracks |
 | **Not while fighting**, **Not during duties** | On | Leaving the right place or starting a fight ends the game. Going on later doesn't cost more thread |
-| **Rest in between** | None | Up to 3 hours until you can remake another piece |
+| **Rest in between** | None | Up to 3 hours until you can remake another piece or layer |
 | **Thread for a piece** | 3 | Only with **Requires thread** |
 | **Falls apart below** | Never | With a worse result than this, the piece stays destroyed and the thread is lost |
 | **Sewing speed**, **Time limit** | 100% | How hard it is |
