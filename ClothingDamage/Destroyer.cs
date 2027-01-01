@@ -340,6 +340,9 @@ public sealed class Destroyer : IDisposable
     public float? Cloth(int slot, bool scaled = false)
     {
         var s = Slots[slot];
+        // Down to the last layer, which can be small clothes that don't count as gear.
+        if (Layers?.Top(slot) != null && Layers.Solid(slot))
+            return 0;
         if ((s.Equipped & 0xFFFF) == 0 || s.Problem != null)
             return null;
         var left = s.Destroyed ? 0 : scaled ? Math.Clamp(1 - (1 - s.Remaining) / (1 - _config.DestroyedAtPercent / 100f), 0.01f, 1) : s.Remaining;

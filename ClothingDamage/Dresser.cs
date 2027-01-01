@@ -143,7 +143,7 @@ public sealed class Dresser(IDalamudPluginInterface pi, IObjectTable objects, ID
         }
     }
 
-    /// <summary> All mods that change gear, by slot. Takes a moment. </summary>
+    /// <summary> All mods with the gear they change, by slot. Takes a moment. </summary>
     public List<Mod> Mods()
     {
         List<Mod> all = [];
@@ -153,14 +153,11 @@ public sealed class Dresser(IDalamudPluginInterface pi, IObjectTable objects, ID
             var changed = pi.GetIpcSubscriber<IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>>>("Penumbra.GetChangedItemAdapterDictionary").InvokeFunc();
             foreach (var (folder, name) in pi.GetIpcSubscriber<Dictionary<string, string>>("Penumbra.GetModList").InvokeFunc())
             {
-                if (!changed.TryGetValue(folder, out var items))
-                    continue;
                 var by = Enumerable.Range(0, 5).Select(_ => new List<Gear>()).ToArray();
-                foreach (var item in items.Keys)
+                foreach (var item in changed.TryGetValue(folder, out var items) ? items.Keys : [])
                     if (gear.TryGetValue(item, out var g))
                         by[g.Slot].Add(g.Gear);
-                if (by.Any(l => l.Count > 0))
-                    all.Add(new Mod(folder, name, by));
+                all.Add(new Mod(folder, name, by));
             }
         }
         catch (Exception e)

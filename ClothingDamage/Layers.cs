@@ -9,6 +9,7 @@ public interface IDresser
     bool Ready { get; }
     /// <summary> What is worn in a slot, with its dyes. </summary>
     (ulong Item, byte[] Dyes)? Worn(int slot);
+    /// <param name="item"> 0 for small clothes. </param>
     /// <returns> What went wrong, or null. </returns>
     string? Put(int slot, ulong item, byte[] dyes);
     /// <summary> Turn on exactly these mods, on top of what the player has. </summary>
@@ -18,7 +19,7 @@ public interface IDresser
     uint Look(uint item);
     /// <summary> Everything that can be worn in a slot. </summary>
     IReadOnlyList<Dresser.Gear> For(int slot);
-    /// <summary> All mods that change gear, by slot. Takes a moment. </summary>
+    /// <summary> All mods with the gear they change, by slot. Takes a moment. </summary>
     List<Dresser.Mod> Mods();
     /// <summary> The groups of a mod with their options, and whether only one of them can be chosen. </summary>
     List<(string Group, string[] Options, bool One)> Options(string folder, string name);
@@ -51,7 +52,11 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
 
     private List<Layer> Of(int slot) => config.UseLayers ? config.Layers[slot] : [];
 
-    private uint Key(Layer l) => l.Item == 0 ? 0 : dresser.Look(l.Item);
+    /// <summary> What a layer looks like to the game, or null if nothing is chosen for it yet. Small clothes are 0. </summary>
+    private uint? Key(Layer l) => l.Small ? 0 : l.Item != 0 && dresser.Look(l.Item) is not 0 and var k ? k : null;
+
+    /// <summary> The layer that stays on. There is nothing to rip on small clothes, so they're always the end. </summary>
+    private int Base(int slot) => Of(slot) is var all && all.FindIndex(l => l.Small) is >= 0 and var small ? small : all.FindLastIndex(l => Key(l) != null);
 
     // ---- What others want to know ----
 
@@ -59,16 +64,15 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
     public (int Now, int Of) Depth(int slot)
     {
         var top = _on[slot] is { } s ? s.Top.Equipped : destroyer.Slots[slot].Equipped;
-        var all = Of(slot).Where(l => Key(l) is not 0 and var k && k != top).ToList();
-        if (all.FindIndex(l => l.Solid) is >= 0 and var end)
-            all.RemoveRange(end, all.Count - end);
-        var now = _on[slot] is { Trying: false } on ? on.Level < Of(slot).Count && Of(slot)[on.Level].Solid ? all.Count + 1 : 1 + Of(slot).Take(on.Level).Count(all.Contains) : 0;
+        var all = Of(slot).Take(Math.Max(0, Base(slot))).Where(l => Key(l) is { } k && k != top).ToList();
+        var now = _on[slot] is { Trying: false } on ? Solid(slot) ? all.Count + 1 : 1 + Of(slot).Take(on.Level).Count(all.Contains) : 0;
         return (now, all.Count + 1);
     }
 
     public Layer? Now(int slot) => _on[slot] is { } s && s.Level < Of(slot).Count ? Of(slot)[s.Level] : null;
-    public bool Has(int slot, uint look) => Of(slot).Any(l => Key(l) == look);
-    public bool Solid(int slot) => Now(slot) is { Solid: true };
+    public bool Has(int slot, uint look) => look != 0 && Of(slot).Any(l => Key(l) == look);
+    /// <summary> The last layer is showing, which can't be ripped. </summary>
+    public bool Solid(int slot) => _on[slot] is { } s && s.Level >= Base(slot);
     /// <summary> Being tried on from the window, without anything being destroyed. </summary>
     public int? Trying(int slot) => _on[slot] is { Trying: true } s ? s.Level : null;
     /// <summary> The gear that a layer is standing in for. </summary>
@@ -93,7 +97,7 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
         Down(slot);
     }
 
-    /// <summary> Show the next layer that isn't destroyed yet. If all of them are, the last one stays. </summary>
+    /// <summary> Show the next layer that isn't destroyed yet, or else the last one. </summary>
     private void Down(int slot)
     {
         var all = Of(slot);
@@ -103,18 +107,13 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
         var top = on?.Top.Equipped ?? destroyer.Slots[slot].Equipped;
         if (_failed[slot].Gear == top && _failed[slot].Times >= 4)
             return;
-        int next = -1, last = -1;
-        for (var i = on == null ? 0 : on.Level + 1; i < all.Count && next < 0; ++i)
+        int next = -1, end = Base(slot);
+        for (var i = on == null ? 0 : on.Level + 1; i <= end && next < 0; ++i)
         {
             // Nothing would change if it looks the same.
-            if (Key(all[i]) is var key && (key == 0 || key == top))
-                continue;
-            last = i;
-            if (!destroyer.IsGone(slot, key))
+            if (Key(all[i]) is { } key && (key != top || i == end) && (i == end || !destroyer.IsGone(slot, key)))
                 next = i;
         }
-        if (next < 0)
-            next = last;
         if (next < 0)
             return;
         if (on == null)
@@ -132,10 +131,10 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
     private void Put(int slot, int level, Worn top, bool trying)
     {
         var l = Of(slot)[level];
-        _on[slot] = new State { Level = level, Key = Key(l), Top = top, Trying = trying };
+        _on[slot] = new State { Level = level, Key = Key(l) ?? 0, Top = top, Trying = trying };
         // The mods first, so that the right model is there when the item is loaded.
         UseMods();
-        if (dresser.Put(slot, l.Item, [l.Dye, l.SecondDye]) is { } wrong)
+        if (dresser.Put(slot, l.Small ? 0 : l.Item, [l.Dye, l.SecondDye]) is { } wrong)
         {
             _on[slot] = null;
             UseMods();
@@ -160,7 +159,7 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
         _on[slot] = null;
         UseMods();
         if (fresh)
-            destroyer.Drop(slot, config.Layers[slot].Select(Key).Append(on.Key).Where(k => k != 0 && k != on.Top.Equipped).ToHashSet());
+            destroyer.Drop(slot, config.Layers[slot].Select(l => Key(l) ?? 0).Append(on.Key).Where(k => k != 0 && k != on.Top.Equipped).ToHashSet());
         if (dresser.Put(slot, on.Top.Item, on.Top.Dyes) is { } wrong)
             Fail(slot, on.Top.Equipped, wrong);
         destroyer.Keep();
@@ -230,7 +229,7 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
         Problem = "";
         if (_on[slot] is not { } on)
             return;
-        if (on.Level >= Of(slot).Count || Key(Of(slot)[on.Level]) == 0)
+        if (on.Level >= Of(slot).Count || Key(Of(slot)[on.Level]) == null)
             Up(slot, on.Trying);
         else
         {
@@ -242,7 +241,7 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
 
     public void Try(int slot, int level)
     {
-        if (_on[slot] is { Trying: false } || !dresser.Ready || Key(Of(slot)[level]) == 0)
+        if (_on[slot] is { Trying: false } || !dresser.Ready || Key(Of(slot)[level]) == null)
             return;
         Problem = "";
         if (_on[slot] is { } on)

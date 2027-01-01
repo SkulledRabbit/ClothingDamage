@@ -13,7 +13,9 @@ public sealed class Layer
 {
     public uint Item;
     public byte Dye, SecondDye;
-    /// <summary> Can't be ripped, so nothing beneath it ever shows. </summary>
+    /// <summary> Small clothes instead of an item. </summary>
+    public bool Small;
+    /// <summary> Only in settings from version 0.11.0, where the last layer didn't always stay on. </summary>
     public bool Solid;
     public List<LayerMod> Mods = [];
 }

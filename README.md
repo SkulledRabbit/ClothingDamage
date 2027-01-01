@@ -198,12 +198,13 @@ Each set of gear also has rules about what it hides, such as a helmet hiding you
 
 **Layers.** Normally, a destroyed piece leaves your small clothes. With **Use layers** in the **Layers** tab, you choose what comes first instead, for example boots, then socks, then small clothes. Each of the five slots has its own list, as long as you like.
 
+- The last one in the list always stays on. At first that's **Small clothes**, which is a layer like any other: give it mods, or choose an item instead, such as a swimsuit. There is nothing to rip on small clothes, so they only make sense at the end.
 - A layer is any item for that slot, with its dyes and any number of Penumbra mods. Only mods that change the slot are listed. Click one of the items a mod changes, and the layer wears it.
 - Options of a mod stay as they are in Penumbra unless you choose something else for the layer.
 - **Try on** shows a layer right away. It comes off again when you leave the tab.
-- Layers are ripped and sewn up like any other gear. With **Can't be ripped**, a layer stays, and nothing beneath it shows.
+- All layers above the last one are ripped and sewn up like any other gear.
 - Repairing or remaking the piece puts it back on, and the layers beneath it are whole again. If healing repairs your gear, the layer is repaired first and the piece after that.
-- With item durability, all layers share it. With two layers, the boots are gone at 66%, the first layer at 33%, and the last at 0%.
+- With item durability, all layers share it. With boots, socks and small clothes, the boots are gone at 50% and the socks at 0%.
 - The percentages in the info bar count all layers together.
 
 Glamourer puts the items on, so it has to be installed. If you change gear or job, you get the new gear as usual, and the layer is back once you wear the torn piece again. Mods are turned on with Penumbra's temporary settings, which don't change yours and are taken back afterwards. They apply to your whole character during that time, so a mod that also changes other gear changes that too.

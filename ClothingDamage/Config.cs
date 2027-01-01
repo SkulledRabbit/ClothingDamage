@@ -25,7 +25,7 @@ public sealed class Message
 [Serializable]
 public sealed class Config : IPluginConfiguration
 {
-    public int Version { get; set; } = 4;
+    public int Version { get; set; } = 5;
     public bool Enabled = true;
     public bool OnlyInCombat;
     public bool RepairOnZoneChange = true;
@@ -89,9 +89,11 @@ public sealed class Config : IPluginConfiguration
     public List<Quest> Quests = [];
     public SwapCount Swaps = new();
     public bool Highlight = true;
-    /// <summary> What shows when a piece is destroyed, for each slot from the outside in. Small clothes come after the last one. </summary>
+    /// <summary> What shows when a piece is destroyed, for each slot from the outside in. The last one always stays on. </summary>
     public bool UseLayers;
-    public List<Layer>[] Layers = [[], [], [], [], []];
+    public List<Layer>[] Layers = SmallClothes();
+
+    private static List<Layer>[] SmallClothes() => Enumerable.Range(0, 5).Select(_ => new List<Layer> { new() { Small = true } }).ToArray();
     /// <summary> An entry in the server info bar that opens the window. </summary>
     public bool InfoBar;
     public BarShows BarShows;
@@ -158,7 +160,7 @@ public sealed class Config : IPluginConfiguration
         if (Slots.Length != 5)
             Slots = [false, true, true, true, true];
         if (Layers is not { Length: 5 } || Layers.Any(l => l == null))
-            Layers = [[], [], [], [], []];
+            Layers = SmallClothes();
         if (Messages.Count == 0)
             Messages =
             [
@@ -170,6 +172,16 @@ public sealed class Config : IPluginConfiguration
         UpgradeRoles();
         if (Version < 4)
             RepairInOutposts = RepairInSanctuary;
-        Version = 4;
+        // Small clothes used to come after the last layer, unless that one couldn't be ripped.
+        if (Version < 5)
+            foreach (var l in Layers)
+            {
+                if (l.FindIndex(x => x.Solid) is >= 0 and var end)
+                    l.RemoveRange(end + 1, l.Count - end - 1);
+                else if (!l.Any(x => x.Small))
+                    l.Add(new Layer { Small = true });
+                l.ForEach(x => x.Solid = false);
+            }
+        Version = 5;
     }
 }

@@ -32,7 +32,7 @@ public sealed class LayersTab(Config config, Layers layers, IDresser dresser, ID
 
     public void Draw()
     {
-        if (Switch("Use layers", ref config.UseLayers, "When a piece is destroyed, the next layer shows and can be ripped as well. Small clothes come after the last one"))
+        if (Switch("Use layers", ref config.UseLayers, "When a piece is destroyed, the next layer shows and can be ripped as well. The last one in the list always stays on"))
         {
             if (!config.UseLayers)
                 layers.StopTrying();
@@ -62,15 +62,14 @@ public sealed class LayersTab(Config config, Layers layers, IDresser dresser, ID
             if (!Show(i))
                 break;
         }
-        Arrow();
-        if (Mine.FindIndex(l => l.Solid) < 0)
-            Step(Mine.Count + 2, "Small clothes", "what shows when everything is gone", false);
-        else
-            Say("Nothing comes after a layer that can't be ripped.");
+        if (Mine.Count == 0)
+            Say("No layers, so your small clothes show when it's destroyed.");
         ImGui.Dummy(new Vector2(0, 4 * U));
         if (Main("+ Add a layer"))
         {
-            Mine.Add(new Layer());
+            layers.StopTrying();
+            // Above the last one, because that is what stays on.
+            Mine.Insert(Math.Max(0, Mine.Count - 1), new Layer());
             _edited = true;
         }
         if (!_edited)
@@ -115,14 +114,14 @@ public sealed class LayersTab(Config config, Layers layers, IDresser dresser, ID
     private bool Show(int i)
     {
         var l = Mine[i];
-        var gear = dresser.For(_slot).FirstOrDefault(g => g.Id == l.Item);
+        var gear = l.Small ? null : dresser.For(_slot).FirstOrDefault(g => g.Id == l.Item);
         var on = layers.Top(_slot) != null && layers.Now(_slot) == l;
         var trying = layers.Trying(_slot) == i;
         Number(i + 2, on || trying);
         ImGui.SameLine();
         var buttons = 3 * (ImGui.GetFrameHeight() + 4 * U) + 84 * U;
         var wide = ImGui.GetContentRegionAvail().X - buttons;
-        if (ItemButton(gear?.Name ?? "Choose an item...", gear?.Icon ?? 0, new Vector2(wide, ImGui.GetFrameHeight())))
+        if (ItemButton(l.Small ? "Small clothes" : gear?.Name ?? "Choose an item...", gear?.Icon ?? 0, new Vector2(wide, ImGui.GetFrameHeight())))
         {
             _search = "";
             ImGui.OpenPopup("item");
@@ -130,7 +129,7 @@ public sealed class LayersTab(Config config, Layers layers, IDresser dresser, ID
         ChooseItem(l);
 
         ImGui.SameLine(0, 4 * U);
-        using (ImRaii.Disabled(gear == null || layers.Top(_slot) != null || !dresser.Ready))
+        using (ImRaii.Disabled(gear == null && !l.Small || layers.Top(_slot) != null || !dresser.Ready))
             if (ImGui.Button(trying ? "Take off" : "Try on", new Vector2(80 * U, 0)))
             {
                 if (trying)
@@ -168,8 +167,10 @@ public sealed class LayersTab(Config config, Layers layers, IDresser dresser, ID
                 Dye("Dye 2", ref l.SecondDye);
             }
         }
-        if (Switch("Can't be ripped", ref l.Solid, "It stays whole, so nothing beneath it ever shows"))
-            _edited = true;
+        if (i == Mine.Count - 1)
+            ImGui.TextColored(Dim, "Stays on, whatever happens.");
+        else if (l.Small)
+            Say("There is nothing to rip on small clothes, so the layers after this never show.", Warn);
         ShowMods(l);
         ImGui.Unindent(ImGui.GetFrameHeight() + 8 * U);
         return true;
@@ -224,6 +225,11 @@ public sealed class LayersTab(Config config, Layers layers, IDresser dresser, ID
         var some = dresser.For(_slot).Where(g => g.Name.Contains(_search, StringComparison.OrdinalIgnoreCase)).Take(101).ToList();
         using (ImRaii.Child("list"))
         {
+            if ("Small clothes".Contains(_search, StringComparison.OrdinalIgnoreCase) && Entry(new Dresser.Gear(0, "Small clothes", 0, 0), l.Small))
+            {
+                (l.Small, l.Item, l.Dye, l.SecondDye, _edited) = (true, 0, 0, 0, true);
+                ImGui.CloseCurrentPopup();
+            }
             foreach (var g in some.Take(100))
                 if (Entry(g, g.Id == l.Item))
                 {
@@ -240,7 +246,7 @@ public sealed class LayersTab(Config config, Layers layers, IDresser dresser, ID
 
     private void Wear(Layer l, Dresser.Gear g)
     {
-        l.Item = g.Id;
+        (l.Item, l.Small) = (g.Id, false);
         if (g.Dyes < 1)
             l.Dye = 0;
         if (g.Dyes < 2)
@@ -296,8 +302,8 @@ public sealed class LayersTab(Config config, Layers layers, IDresser dresser, ID
             if (!ShowMod(l, l.Mods[i]))
                 break;
         }
-        var some = _mods.Where(m => m.Changes[_slot].Count > 0 && l.Mods.All(x => x.Folder != m.Folder)).ToList();
-        if (ImGui.Button($"+ Add a mod ({some.Count} change your {Game.SlotNames[_slot].ToLowerInvariant()})"))
+        var some = _mods.Where(m => (m.Changes[_slot].Count > 0 || l.Small) && l.Mods.All(x => x.Folder != m.Folder)).ToList();
+        if (ImGui.Button($"+ Add a mod ({some.Count} {(l.Small ? "installed" : $"change your {Game.SlotNames[_slot].ToLowerInvariant()}")})"))
         {
             _search = "";
             ImGui.OpenPopup("mod");
@@ -313,7 +319,7 @@ public sealed class LayersTab(Config config, Layers layers, IDresser dresser, ID
                 {
                     l.Mods.Add(new LayerMod { Folder = m.Folder, Name = m.Name });
                     // If there is only one thing it can be for, that's what the layer is.
-                    if (l.Item == 0 && m.Changes[_slot] is [var only])
+                    if (l is { Item: 0, Small: false } && m.Changes[_slot] is [var only])
                         Wear(l, only);
                     _edited = true;
                     ImGui.CloseCurrentPopup();
@@ -342,7 +348,7 @@ public sealed class LayersTab(Config config, Layers layers, IDresser dresser, ID
             return true;
 
         ImGui.Indent(10 * U);
-        foreach (var g in known.Changes[_slot].Take(60))
+        foreach (var g in l.Small ? [] : known.Changes[_slot].Take(60))
         {
             if (Entry(g, g.Id == l.Item) && g.Id != l.Item)
                 Wear(l, g);
