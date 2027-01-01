@@ -31,6 +31,8 @@ public sealed partial class Garment
     private readonly float _sign, _bodySign;
     private readonly TearSettings _settings;
     private readonly float _wholeArea;
+    // Edges of skin that are only there because a layer covers the rest.
+    private Func<Vector3, bool>? _madeHere;
     /// <summary> The area this piece covers, in square metres. </summary>
     public float Covered { get; }
 
@@ -184,31 +186,24 @@ public sealed partial class Garment
         _keptSkin = [..painted, ..ownSkin.Where(m => m.TriCount > 0)];
         List<Mesh> between = [];
         if (under != null)
-            (skin, between) = PutBetween(under, skin, sign, own, isTop);
+            (skin, between) = PutBetween(under, skin, sign, isTop);
         // With something in between, the skin needs a little more room, and the layer a little less.
-        _body = new Body(skin, sign, _left, own, isTop, settings.FitReach, (tri, at) => ClothWeights(owner[tri], at), between.Count > 0 ? 0.0055f : 0.003f);
+        _body = new Body(skin, sign, _left, own, isTop, settings.FitReach, (tri, at) => ClothWeights(owner[tri], at), between.Count > 0 ? 0.0055f : 0.003f, freeAt: _madeHere, firm: between.Count == 0);
         if (between.Count == 0)
             return;
+        Parts += $" | beneath: {Names(between)}, {between.Sum(m => m.TriCount)} triangles";
         _layer = new Body(between, sign, _left, null, false, settings.FitReach, (tri, at) => ClothWeights(owner[tri], at), 0.0025f, true);
         _shell = [..skin.Concat(between).Select(m => m.Clone())];
     }
 
     /// <summary>
-    /// Put a layer on the body. Only what the gear covers is used: everywhere else the outfit looks as it always did, and the layer
-    /// shows as a whole once the gear is gone.
+    /// Put a layer on the body. It's always whole, because only the gear on top gets damaged. The body goes beneath it, and what the
+    /// layer covers is left out entirely, so that a body with other proportions can't come through.
     /// </summary>
-    private (List<Mesh> Skin, List<Mesh> Cloth) PutBetween(UnderGear under, List<Mesh> skin, float sign, Bvh? own, bool isTop)
+    private (List<Mesh> Skin, List<Mesh> Cloth) PutBetween(UnderGear under, List<Mesh> skin, float sign, bool isTop)
     {
         var (cloth, brought) = under.Read();
-        // Strict, so that nothing peeks out below a hem.
-        bool Beneath(Vector3 p, Vector3 n) => _left.Nearest(p, 0.04f) is { } h && (h.Distance < 0.001f || MathF.Abs(Vector3.Dot(p - h.Point, h.Normal)) >= 0.98f * h.Distance) || n.LengthSquared() > 0.5f && _left.Cast(p + n * 1e-4f, n, 0.5f) != null;
-        void OnlyBeneath(List<Mesh> meshes)
-        {
-            foreach (var m in meshes)
-                m.Filter(x => Enumerable.Range(0, 3).All(k => m.Tris[3 * x + k] is var v && Beneath(m.Position(v), m.Normal(v))));
-            meshes.RemoveAll(m => m.TriCount == 0);
-        }
-        OnlyBeneath(cloth);
+        var kinds = skin.Concat(_keptSkin).Select(m => Kind(m.Material)).ToHashSet();
         // The game has room for only so many materials. The smallest parts are left out first.
         var taken = _gear.Meshes.Concat(skin).Select(m => m.Material).ToHashSet();
         foreach (var g in cloth.GroupBy(m => m.Material).OrderByDescending(g => g.Sum(m => m.TriCount)).ToList())
@@ -219,21 +214,28 @@ public sealed partial class Garment
         if (cloth.Count == 0)
             return (skin, []);
 
-        // Skin it brings fits it best, as long as it's the same body.
-        var kinds = skin.Concat(_keptSkin).Select(m => Kind(m.Material)).ToHashSet();
-        brought.RemoveAll(m => !kinds.Contains(Kind(m.Material)));
-        OnlyBeneath(brought);
+        // Armour is made of large triangles, too large to bend beneath the gear.
+        foreach (var m in cloth)
+            m.Refine(0.02f);
+        // Skin of the gear gets out of the way like the rest of the body, as long as it's the same one.
         skin = skin.Select(m => m.Clone()).ToList();
+        var bodies = skin.Select(m => Kind(m.Material)).ToHashSet();
+        foreach (var m in _keptSkin.Where(m => bodies.Contains(Kind(m.Material))).ToList())
+        {
+            _keptSkin.Remove(m);
+            skin.Add(m);
+        }
+        var joined = OpenEdges(skin);
+        // Skin it brings fits it best, and is all there is beneath see-through parts.
+        brought.RemoveAll(m => !kinds.Contains(Kind(m.Material)));
         if (brought.Count > 0)
         {
             var there = Surface(brought, sign);
             FitTo(skin, there);
-            foreach (var m in skin)
+            joined = OpenEdges(skin);
+            foreach (var m in skin.Concat(_keptSkin))
                 m.Filter(x => Enumerable.Range(0, 3).Any(k => !Over(there, m.Position(m.Tris[3 * x + k]), 0.026f)));
-            skin.RemoveAll(m => m.TriCount == 0);
-            skin.AddRange(brought);
         }
-        // Fit the skin beneath the layer, and leave out what nobody sees.
         List<Vector3> p = [];
         List<int> t = [];
         List<(Mesh Mesh, int Triangle)> owner = [];
@@ -243,11 +245,34 @@ public sealed partial class Garment
             owner.AddRange(Enumerable.Range(0, m.TriCount).Select(x => (m, x)));
         }
         var surface = new Bvh(p, t);
-        var fitted = new Body(skin, sign, surface, own, isTop, _settings.FitReach, (tri, at) => ClothWeights(owner[tri], at)).Build(surface, 0);
-        foreach (var m in _keptSkin)
-            m.Filter(x => Enumerable.Range(0, 3).Any(k => !Over(surface, m.Position(m.Tris[3 * x + k]), 0.02f)));
+        var cover = new Cover(surface);
+        foreach (var m in skin.Concat(_keptSkin))
+        {
+            var hidden = new bool[m.Count];
+            Parallel.For(0, m.Count, v => hidden[v] = cover.Hides(m.Position(v), m.Normal(v)));
+            m.Filter(x => !(hidden[m.Tris[3 * x]] && hidden[m.Tris[3 * x + 1]] && hidden[m.Tris[3 * x + 2]]));
+        }
+        skin.RemoveAll(m => m.TriCount == 0);
         _keptSkin.RemoveAll(m => m.TriCount == 0);
-        return (fitted, cloth);
+        _madeHere = p => !joined.Contains(Weld.Key(p));
+        // What is left near its edges is fitted beneath it. Edges made just now may move too, nothing joins there.
+        var fitted = new Body(skin, sign, surface, null, false, _settings.FitReach, (tri, at) => ClothWeights(owner[tri], at), 0.003f, false, _madeHere).Build(surface, 0);
+        return ([..fitted, ..brought], cloth);
+    }
+
+    /// <summary> Where the body ends and another model joins. </summary>
+    private static HashSet<(int, int, int)> OpenEdges(List<Mesh> meshes)
+    {
+        Dictionary<((int, int, int), (int, int, int)), int> uses = [];
+        foreach (var m in meshes)
+            for (var i = 0; i < m.Tris.Count; i += 3)
+                for (var k = 0; k < 3; ++k)
+                {
+                    var (a, b) = (Weld.Key(m.Position(m.Tris[i + k])), Weld.Key(m.Position(m.Tris[i + (k + 1) % 3])));
+                    var e = a.CompareTo(b) < 0 ? (a, b) : (b, a);
+                    uses[e] = uses.GetValueOrDefault(e) + 1;
+                }
+        return uses.Where(u => u.Value == 1).SelectMany(u => new[] { u.Key.Item1, u.Key.Item2 }).ToHashSet();
     }
 
     /// <summary> The layer beneath and nothing else, for the moment between losing the gear and putting the layer on. </summary>
@@ -660,7 +685,7 @@ public sealed partial class Garment
             }
         }
         skin.AddRange(_joints.Select(j => j.Build(_left)).Where(m => m != null)!);
-        skin.AddRange(_layer?.Build(_left, _settings.Release) ?? []);
+        skin.AddRange(_layer?.Build(_left, _settings.Release, whole: true) ?? []);
         return Like([..skin, .._keptSkin, ..result.Where(m => m.TriCount > 0)]);
     }
 

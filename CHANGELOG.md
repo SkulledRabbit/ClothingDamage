@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.11.3.0
+## 0.11.4.0
 - **Layers.** Choose what shows when a piece is destroyed, for example boots, then socks, then small clothes. Every layer has its own item, dyes and mods, and can be ripped as well. The last one stays on, and it doesn't have to be small clothes. Holes in a piece already show the layer beneath it. Needs Glamourer.
 - **Server info bar.** Turn on **Show my gear in the server info bar** for an entry with the condition of your worst piece. Click it to open the window.
 - Point at the entry for a small figure and the condition of every piece. You choose what the entry and the colours follow: how much clothing is left, item durability, or whichever is lower.

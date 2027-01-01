@@ -44,8 +44,11 @@ public sealed class Body
     /// <param name="weightsAt"> Bone weights of the clothes at a triangle and point. </param>
     /// <param name="gap"> How far beneath the clothes it has to stay. </param>
     /// <param name="loose"> Nothing else joins at its edges, so they may move as well. </param>
+    /// <param name="freeAt"> The same, for edges in certain places. </param>
+    /// <param name="firm"> Skin the outfit already showed never moves. </param>
     public Body(List<Mesh> body, float sign, Bvh cloth, Bvh? bareSkin, bool isTop, float reach,
-        Func<int, Vector3, List<(string, float)>> weightsAt, float gap = 0.003f, bool loose = false)
+        Func<int, Vector3, List<(string, float)>> weightsAt, float gap = 0.003f, bool loose = false,
+        Func<Vector3, bool>? freeAt = null, bool firm = true)
     {
         _gap = gap;
         (_meshes, _sign, _cloth, _isTop) = (body, sign, cloth, isTop);
@@ -106,11 +109,14 @@ public sealed class Body
         if (bareSkin != null)
             for (var i = 0; i < n; ++i)
                 if (bareSkin.Nearest(_rest[i], 0.027f) is { } h)
-                    (_natural[i], _shown[i]) = (h.Distance <= 0.012f, true);
+                    (_natural[i], _shown[i]) = (firm && h.Distance <= 0.012f, true);
         var isFixed = (bool[])_natural.Clone();
         foreach (var ((a, b), c) in uses)
             if (c == 1 && !loose)
-                isFixed[a] = isFixed[b] = true;
+            {
+                isFixed[a] |= freeAt?.Invoke(_rest[a]) != true;
+                isFixed[b] |= freeAt?.Invoke(_rest[b]) != true;
+            }
         foreach (var (a, b) in seams)
             isFixed[a] = isFixed[b] = true;
         var grid = new PointGrid(Enumerable.Range(0, n).Where(i => isFixed[i]).Select(i => _rest[i]), FadeIn);
@@ -369,8 +375,11 @@ public sealed class Body
     }
 
     /// <summary> Finished skin meshes for the clothes that are left. </summary>
-    public List<Mesh> Build(Bvh torn, float release, int margin = 2, float clip = 0.03f)
+    /// <param name="whole"> Leave out only what would stick out through clothes that are still there. </param>
+    public List<Mesh> Build(Bvh torn, float release, int margin = 2, float clip = 0.03f, bool whole = false)
     {
+        if (whole)
+            (margin, clip) = (0, 0.1f);
         var n = _rest.Length;
         var k = Release(torn, release);
         var pos = Enumerable.Range(0, n).Select(i => _rest[i] + _full[i] * k[i]).ToArray();
@@ -395,6 +404,8 @@ public sealed class Body
                 seen[i] = true;
             else if (torn.Cast(p + d * 2e-4f, -d, clip) is { } h && Vector3.Dot(h.Normal, d) > 0.2f)
                 seen[i] = false;
+            else if (whole)
+                seen[i] = true;
             // The outfit had skin here itself, so it isn't below the end of a top, only below a strap.
             else if (hem != null && _waist[i] && !_shown[i] && hem.Nearest(p, 0.05f) is { } q && q.Distance > 0 && Vector3.Dot(p - q.Point, q.Normal) > 0.9f * q.Distance)
                 seen[i] = false;

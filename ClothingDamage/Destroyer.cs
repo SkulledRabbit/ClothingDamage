@@ -981,7 +981,7 @@ public sealed class Destroyer : IDisposable
             if (files == null && slot.Source!.Under is { } layer)
             {
                 files = [];
-                foreach (var (_, asked, from) in layer.Materials)
+                foreach (var (_, asked, from) in layer.Materials.DistinctBy(m => m.Asked))
                 {
                     var to = Store.NewFile(Game.SlotNames[index], work.Mods, "mtrl");
                     File.WriteAllBytes(to, UnderGear.Undyed(_game.Load(from)));
@@ -1286,6 +1286,8 @@ public sealed class Destroyer : IDisposable
                 lines.Add($"    {s.Source.GamePath} | {Path.GetFileName(s.Source.ActualPath)} | bodies: {string.Join(", ", s.Source.Bodies.Select(b => $"{Path.GetFileName(b.Path)} (c{b.Race:D4})"))} | hidden: {(s.Source.Hidden.Count == 0 ? "none" : string.Join(", ", s.Source.Hidden.Select(h => $"{Path.GetFileName(h.Model.Path)} (c{h.Model.Race:D4}) [{string.Join(" ", h.Attributes)}]")))}");
             if (s.Garment != null)
                 lines.Add($"    {s.Garment.Parts}");
+            if (s.Source?.Under is { } u)
+                lines.Add($"    layer beneath: {Path.GetFileName(u.Path)} (c{u.Race:D4}), {u.Materials.Count} materials{(u.Lost.Length > 0 ? $", not found: {u.Lost}" : "")}, without [{string.Join(" ", u.Hidden)}]");
         }
         if (_config.UseLayers && Layers != null)
             lines.Add(Layers.Report());

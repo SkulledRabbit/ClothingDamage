@@ -39,7 +39,7 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
     /// <summary> The files of a layer that isn't worn yet. </summary>
     /// <param name="Hidden"> Parts of the model that this version of the item doesn't have. </param>
     /// <param name="Materials"> Its materials: their names in the model, the path the game will ask for once they're part of the gear, and the file. </param>
-    public sealed record Under(string Path, ushort Race, HashSet<string> Hidden, List<(string Name, string Asked, string File)> Materials);
+    public sealed record Under(string Path, ushort Race, HashSet<string> Hidden, List<(string Name, string Asked, string File)> Materials, string Lost = "");
 
     /// <summary> Some outfits come with a body whose material belongs to the outfit. Safe on any thread. </summary>
     private HashSet<string> SkinMaterials(IEnumerable<(string Name, string Path)> materials)
@@ -357,15 +357,20 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
             into = $"chara/equipment/e{mine & 0xFFFF:D4}/material/v{Version((int)(mine & 0xFFFF), (int)(mine >> 16)).Material:D4}";
         }
         List<(string, string, string)> materials = [];
+        List<string> lost = [];
         foreach (var name in Mdl.Read(Load(model.Path)).Meshes.Where(m => !Garment.IsSkin(m)).Select(m => m.Material).Where(n => n.StartsWith('/')).Distinct())
         {
-            var file = new[] { version.Material, 1 }.Select(v => Resolve($"{folder}/material/v{v:D4}{name}")).FirstOrDefault(Exists);
+            var file = Enumerable.Range(1, 30).Prepend(version.Material).Select(v => Resolve($"{folder}/material/v{v:D4}{name}")).FirstOrDefault(Exists);
             if (file != null)
                 materials.Add((name, $"{into}{Path.ChangeExtension(name, null)}{UnderGear.Mark}", file));
             else
-                log.Information($"The layer e{set:D4} has no material {name}");
+                lost.Add(name);
         }
-        return source with { Under = new Under(model.Path, model.Race, UnderGear.Missing(slot, version.Parts), materials) };
+        // Better in another material than not there at all.
+        if (materials.Count > 0)
+            foreach (var name in lost)
+                materials.Add((name, materials[0].Item2, materials[0].Item3));
+        return source with { Under = new Under(model.Path, model.Race, UnderGear.Missing(slot, version.Parts), materials, string.Join(" ", lost)) };
     }
 
     private readonly Dictionary<(ushort, ushort), ushort> _ownModels = [];

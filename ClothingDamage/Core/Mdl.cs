@@ -307,6 +307,67 @@ public sealed class Mesh
     }
 
     /// <summary> Keep only some triangles. Shape data follows the corners that survive. </summary>
+    /// <summary> Split triangles until no edge is longer than this. Both sides of an edge are split at the same point. </summary>
+    public void Refine(float longest, int most = 40000)
+    {
+        for (var round = 0; round < 5; ++round)
+        {
+            bool Long(int a, int b) => Vector3.DistanceSquared(Position(a), Position(b)) > longest * longest;
+            var add = 0;
+            for (var i = 0; i < Tris.Count; i += 3)
+                for (var k = 0; k < 3; ++k)
+                    add += Long(Tris[i + k], Tris[i + (k + 1) % 3]) ? 1 : 0;
+            if (add == 0 || Count + add > most)
+                return;
+            Dictionary<(int, int), int> middle = [];
+            int Mid(int a, int b)
+            {
+                var e = a < b ? (a, b) : (b, a);
+                if (!middle.TryGetValue(e, out var v))
+                    middle[e] = v = Lerp(e.Item1, e.Item2, 0.5f);
+                return v;
+            }
+            List<int> t = [], s = [];
+            for (var i = 0; i < TriCount; ++i)
+            {
+                int a = Tris[3 * i], b = Tris[3 * i + 1], c = Tris[3 * i + 2];
+                // Turn it so that the cases below are enough.
+                for (var k = 0; k < 2 && !(Long(a, b) && (!Long(c, a) || Long(b, c))); ++k)
+                    (a, b, c) = (b, c, a);
+                bool ab = Long(a, b), bc = Long(b, c), ca = Long(c, a);
+                void Put(int x, int y, int z)
+                {
+                    t.AddRange([x, y, z]);
+                    s.Add(TriSub[i]);
+                }
+                if (ab && bc && ca)
+                {
+                    int x = Mid(a, b), y = Mid(b, c), z = Mid(c, a);
+                    Put(a, x, z);
+                    Put(x, b, y);
+                    Put(z, y, c);
+                    Put(x, y, z);
+                }
+                else if (ab && bc)
+                {
+                    int x = Mid(a, b), y = Mid(b, c);
+                    Put(x, b, y);
+                    Put(a, x, y);
+                    Put(a, y, c);
+                }
+                else if (ab)
+                {
+                    var x = Mid(a, b);
+                    Put(a, x, c);
+                    Put(x, b, c);
+                }
+                else
+                    Put(a, b, c);
+            }
+            (Tris, TriSub, CornerSource) = (t, s, Enumerable.Repeat(-1, t.Count).ToList());
+        }
+    }
+
     public void Filter(Func<int, bool> keep)
     {
         List<int> t = [], s = [], c = [];

@@ -205,7 +205,7 @@ Each set of gear also has rules about what it hides, such as a helmet hiding you
 - All layers above the last one are ripped and sewn up like any other gear.
 - Repairing or remaking the piece puts it back on, and the layers beneath it are whole again. If healing repairs your gear, the layer is repaired first and the piece after that.
 - With item durability, all layers share it. With boots, socks and small clothes, the boots are gone at 50% and the socks at 0%.
-- **Holes show the next layer.** From the first rip on, its model is built into the torn gear, with the body beneath it. That only happens where the gear covers it, so a sock that is taller than the boot shows its top once the boot is gone. Seen through holes, a layer has its undyed colours, because the game dyes everything in a slot the same.
+- **Holes show the next layer.** From the first rip on, its model is built into the torn gear, with the body beneath it. The layer is always whole and can't be ripped until everything above it is destroyed. Because it's whole, it also shows where the gear leaves skin bare or ends sooner, such as a tall sock above a boot. Until the gear is gone, a layer has its undyed colours, because the game dyes everything in a slot the same.
 - The percentages in the info bar count all layers together.
 
 Glamourer puts the items on, so it has to be installed. If you change gear or job, you get the new gear as usual, and the layer is back once you wear the torn piece again. Mods are turned on with Penumbra's temporary settings, which don't change yours and are taken back afterwards. They apply to your whole character during that time, so a mod that also changes other gear changes that too.
@@ -424,7 +424,7 @@ On other systems, add `-p:DalamudLibPath=/path/to/dalamud/` with the slash at th
 | `Core/View.cs` | Drawing the picture of the gear, and finding what was clicked |
 | `Core/Stroke.cs` | Turning drawn lines into rips |
 | `Core/Sewing.cs`, `Core/Remake.cs`, `Core/RemakeRules.cs` | The two sewing games, and how strong seams are |
-| `Core/UnderGear.cs` | Showing a layer through the holes |
+| `Core/UnderGear.cs`, `Core/Cover.cs` | Showing a layer through the holes |
 | `Core/Memory.cs` | Saving torn gear for the next time |
 | `Core/Loose.cs` | Finding cloth that would fall off |
 | `Core/Body.cs`, `Core/Garment.cs` | Fitting the body, putting a torn piece together |
