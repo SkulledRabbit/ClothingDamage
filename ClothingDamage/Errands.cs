@@ -32,7 +32,7 @@ public sealed class Errands : IDisposable
     private readonly HashSet<uint> _fighting = [];
     private readonly HashSet<ushort> _inFate = [];
     // Rips a spool was already used on, so stopping halfway doesn't cost another one.
-    private readonly HashSet<Rip> _threaded = [];
+    private readonly HashSet<Rip> _threaded = [], _cut = [];
     private List<Spot>? _spots;
     private int _frame;
     private bool _failed;
@@ -70,6 +70,22 @@ public sealed class Errands : IDisposable
             _threaded.UnionWith(_destroyer.Slots[slot].Rips);
         _save();
         return true;
+    }
+
+    // Making a piece again is paid for once, however often it's tried.
+    public bool Cut(int slot) => !On || _config.RemakeThread <= 0 || _destroyer.Slots[slot].Rips is { Count: > 0 } all && all.All(_cut.Contains);
+    public bool CanRemake(int slot) => Cut(slot) || _config.Thread >= _config.RemakeThread;
+
+    public void UseForRemake(int slot)
+    {
+        if (Cut(slot) || _config.Thread < _config.RemakeThread)
+            return;
+        _config.Thread -= _config.RemakeThread;
+        _cut.IntersectWith(_destroyer.Slots.SelectMany(s => s.Rips));
+        _cut.UnionWith(_destroyer.Slots[slot].Rips);
+        // What is still open afterwards can be sewn with what is left over.
+        _threaded.UnionWith(_destroyer.Slots[slot].Rips);
+        _save();
     }
 
     public void Give(int amount)

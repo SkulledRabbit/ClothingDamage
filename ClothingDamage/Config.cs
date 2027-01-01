@@ -61,6 +61,9 @@ public sealed class Config : IPluginConfiguration
     public bool EasySewing;
     /// <summary> The most a seam can add to or take away from what a piece can take, in percent. </summary>
     public int SewBest = 50, SewWorst = 25;
+    /// <summary> Destroyed pieces can't be sewn rip by rip, and have to be made again in a harder game. </summary>
+    public bool Remake = true;
+    public int RemakeThread = 3;
     /// <summary> Sewing uses up thread, which is earned with quests. </summary>
     public bool NeedThread;
     /// <summary> A thread is only good for one rip instead of everything torn on a piece. </summary>

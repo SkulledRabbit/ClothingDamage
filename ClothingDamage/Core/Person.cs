@@ -64,7 +64,18 @@ public static class Person
 
     private static List<Vector2> Trace(string path)
     {
-        var parts = path[2..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var points = Line(path[2..]);
+        if (path[0] is not '+')
+            points.AddRange(points.Where(p => p.X > 0).Reverse().Select(p => p with { X = -p.X }).ToList());
+        if (Vector2.Distance(points[0], points[^1]) < 0.01f)
+            points.RemoveAt(points.Count - 1);
+        return Round(points.Select(p => p with { X = p.X + Size.X / 2 }).ToList());
+    }
+
+    /// <summary> The points along a line that is written down as described above. </summary>
+    public static List<Vector2> Line(string path, int steps = 10)
+    {
+        var parts = path.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var points = new List<Vector2>();
         for (var i = 0; i < parts.Length;)
         {
@@ -76,7 +87,6 @@ public static class Person
                 continue;
             }
             Vector2 from = points[^1], bend = to, end = Read(' ');
-            const int steps = 10;
             for (var s = 1; s <= steps; ++s)
             {
                 var t = s / (float)steps;
@@ -91,11 +101,7 @@ public static class Person
                 return new Vector2(x, y);
             }
         }
-        if (path[0] is not '+')
-            points.AddRange(points.Where(p => p.X > 0).Reverse().Select(p => p with { X = -p.X }).ToList());
-        if (Vector2.Distance(points[0], points[^1]) < 0.01f)
-            points.RemoveAt(points.Count - 1);
-        return Round(points.Select(p => p with { X = p.X + Size.X / 2 }).ToList());
+        return points;
     }
 
     /// <summary> Take the edge off sharp corners. </summary>
@@ -119,7 +125,7 @@ public static class Person
 
     private static float Cross(Vector2 a, Vector2 b) => a.X * b.Y - a.Y * b.X;
 
-    private static float Area(IReadOnlyList<Vector2> p) => Enumerable.Range(0, p.Count).Sum(i => Cross(p[i], p[(i + 1) % p.Count])) / 2;
+    public static float Area(IReadOnlyList<Vector2> p) => Enumerable.Range(0, p.Count).Sum(i => Cross(p[i], p[(i + 1) % p.Count])) / 2;
 
     private static Shape Fill(int slot, List<Vector2> edge, List<Vector2>? hole)
     {
@@ -149,7 +155,12 @@ public static class Person
                 away[i] = n / MathF.Max(0.5f, n.LengthSquared() / 2);
             }
 
-        // Cut off one corner after the other.
+        return new Shape(slot, points.ToArray(), away, edges.ToArray(), Triangles(points, order));
+    }
+
+    /// <summary> Fill an outline by cutting off one corner after the other. </summary>
+    public static int[] Triangles(List<Vector2> points, List<int> order)
+    {
         var triangles = new List<int>();
         while (order.Count > 3)
         {
@@ -172,6 +183,6 @@ public static class Person
             order.RemoveAt(found);
         }
         triangles.AddRange(order.Take(3));
-        return new Shape(slot, points.ToArray(), away, edges.ToArray(), triangles.ToArray());
+        return triangles.ToArray();
     }
 }

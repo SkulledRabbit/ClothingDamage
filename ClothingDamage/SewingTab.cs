@@ -15,6 +15,8 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
     private int _slot = -1;
     private Rip? _rip;
     private SewingGame? _game;
+    private RemakeGame? _remake;
+    private Destroyer.Slot? _remaking;
     private string _result = "";
     private Vector4 _resultColor;
     private bool _back;
@@ -36,7 +38,12 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
             if (_game is { Finished: false })
                 _game = null;
         }
-        if (_game != null)
+        // Repaired some other way, or something else is worn now.
+        if (_remake is { Finished: false } unfinished && (destroyer.Slots[unfinished.Slot] != _remaking || !_remaking.Destroyed))
+            _remake = null;
+        if (_remake != null)
+            PlayRemake(_remake);
+        else if (_game != null)
             Play(_game);
         else
             Overview();
@@ -79,17 +86,20 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
         if (_rip != null)
         {
             Say($"{Game.SlotNames[_slot]}{(destroyer.Slots[_slot].Destroyed ? ", destroyed" : "")}", Text);
-            using (ImRaii.Disabled(destroyer.Closing(_rip) || !errands.CanSew(_rip)))
-                if (Main("Sew it up", new Vector2(-1, 0)))
-                    Start();
-            if (config.NeedThread)
+            if (Gone(_slot))
+                Say("There is nothing left to sew up. It has to be made again.");
+            else
+                using (ImRaii.Disabled(destroyer.Closing(_rip) || !errands.CanSew(_rip)))
+                    if (Main("Sew it up", new Vector2(-1, 0)))
+                        Start();
+            if (config.NeedThread && !Gone(_slot))
                 Say(errands.Threaded(_rip) ? "Already threaded, so this one is free." : config.Thread == 0 ? "You're out of thread. Finish a quest below, or repair your items."
                     : config.ThreadPerRip ? "Uses 1 thread." : "Uses 1 thread, for every rip this piece has now.", config.Thread == 0 && !errands.Threaded(_rip) ? Warn : null);
         }
-        else if (destroyer.Slots.Any(s => s.Rips.Count > 0))
+        else if (Enumerable.Range(0, 5).Any(i => destroyer.Slots[i].Rips.Count > 0 && !Gone(i)))
             Say("None. Click one in the picture, or take the next one:");
         else
-            Say("Nothing is torn right now.");
+            Say(Enumerable.Range(0, 5).Any(Gone) ? "No rips to sew." : "Nothing is torn right now.");
         var open = Open();
         using (ImRaii.Disabled(open.Length == 0))
         {
@@ -104,6 +114,25 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
                     Start();
                 }
             Tip("Picks one and starts sewing right away. Only picks from the piece you're looking at");
+        }
+        if (Enumerable.Range(0, 5).Any(Gone))
+        {
+            Title("Destroyed");
+            for (var i = 0; i < 5; ++i)
+            {
+                if (!Gone(i))
+                    continue;
+                using var id = ImRaii.PushId(i);
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextUnformatted(Game.SlotNames[i]);
+                ImGui.SameLine(66 * U);
+                using (ImRaii.Disabled(!errands.CanRemake(i) || destroyer.Slots[i].Rips.Any(destroyer.Closing)))
+                    if (Main("Remake", new Vector2(-1, 0)))
+                        StartRemake(i);
+                Tip(errands.Cut(i) ? "Lay out the parts and sew them together" : $"Lay out the parts and sew them together.\nUses {Errands.Spools(config.RemakeThread)}. You have {config.Thread}");
+            }
+            if (config.NeedThread && config.RemakeThread > 0)
+                Say($"Each uses {Errands.Spools(config.RemakeThread)}. You have {config.Thread}.", config.Thread < config.RemakeThread ? Warn : null);
         }
         if (_result.Length > 0)
             Say(_result, _resultColor);
@@ -168,7 +197,7 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
 
     /// <summary> Rips that are still open, on what is being looked at. </summary>
     private (int Slot, Rip Rip)[] Open()
-        => Enumerable.Range(0, 5).Where(i => figure.Only is not { } one || one == i).SelectMany(i => destroyer.Slots[i].Rips.Select(r => (Slot: i, Rip: r))).Where(x => !destroyer.Closing(x.Rip)).ToArray();
+        => Enumerable.Range(0, 5).Where(i => figure.Only is not { } one || one == i).Where(i => !Gone(i)).SelectMany(i => destroyer.Slots[i].Rips.Select(r => (Slot: i, Rip: r))).Where(x => !destroyer.Closing(x.Rip)).ToArray();
 
     /// <param name="sewable"> Skip those there is no thread for. </param>
     private void ChooseNext(bool sewable = false)
@@ -194,7 +223,92 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
     }
 
     /// <summary> Closing the window in the middle leaves the rip as it was. </summary>
-    public void Stop() => _game = null;
+    public void Stop() => (_game, _remake) = (null, null);
+
+    /// <summary> Destroyed, and can't be sewn rip by rip. </summary>
+    private bool Gone(int slot) => config.Remake && destroyer.Slots[slot] is { Destroyed: true, Rips.Count: > 0 };
+
+    private void StartRemake(int slot)
+    {
+        if (!Gone(slot) || !errands.CanRemake(slot))
+            return;
+        (_remaking, _remake, _rip, _result, _told) = (destroyer.Slots[slot], new RemakeGame(slot, config.EasySewing, Random.Shared.Next()), null, "", false);
+    }
+
+    private void PlayRemake(RemakeGame game)
+    {
+        ImGui.AlignTextToFramePadding();
+        if (game.Finished)
+        {
+            ImGui.TextColored(_resultColor, _result);
+            ImGui.SameLine(MathF.Max(0, ImGui.GetContentRegionMax().X - 80 * U));
+            if (ImGui.Button("Done", new Vector2(80 * U, 0)))
+            {
+                (_remake, _told) = (null, false);
+                return;
+            }
+        }
+        else
+        {
+            ImGui.TextUnformatted(game.Laying ? $"{Game.SlotNames[game.Slot]}: part {game.Placed + 1} of {game.Pattern.Parts.Count}" : $"{Game.SlotNames[game.Slot]}: seam {game.Seam + 1} of {game.Pattern.Seams.Count}");
+            if (game.Left is { } left)
+            {
+                ImGui.SameLine(200 * U);
+                Bar(left / game.Limit, $"{left:0} s", left < game.Limit * 0.25f ? Accent : Gold, MathF.Max(80, ImGui.GetContentRegionAvail().X - 90 * U));
+            }
+            ImGui.SameLine(ImGui.GetContentRegionMax().X - 80 * U);
+            if (ImGui.Button("Stop", new Vector2(80 * U, 0)))
+            {
+                _remake = null;
+                return;
+            }
+            Tip("The piece stays destroyed. Trying again doesn't use more thread");
+        }
+
+        var size = ImGui.GetContentRegionAvail() - new Vector2(0, ImGui.GetFrameHeight() + 10 * U);
+        if (size.X < 60 || size.Y < 60)
+            return;
+        var at = ImGui.GetCursorScreenPos();
+        ImGui.InvisibleButton("table", size);
+        var over = ImGui.IsItemHovered();
+        var io = ImGui.GetIO();
+        var turn = over || ImGui.IsItemActive() ? Math.Sign(io.MouseWheel) + (ImGui.IsMouseClicked(ImGuiMouseButton.Right) ? 1 : 0) : 0;
+        game.Step(io.DeltaTime, size, io.MousePos - at, ImGui.IsItemActivated(), ImGui.IsItemActive(), turn);
+        if (!game.Laying && !game.Finished && over)
+            ImGui.SetMouseCursor(ImGuiMouseCursor.None);
+        // Only looking at it is free.
+        if (game.Started)
+            errands.UseForRemake(game.Slot);
+        var draw = ImGui.GetWindowDrawList();
+        draw.PushClipRect(at, at + size, true);
+        game.Draw(new ImPaint(draw, at), size, Frame.Tint(game.Slot), over || ImGui.IsItemActive());
+        if (game.Last is { Ago: < 1 } last && !game.Finished)
+        {
+            var text = last.Score >= 88 ? "Perfect seam!" : last.Score >= 65 ? "Good seam" : last.Score >= 35 ? "Loose seam" : "That won't hold";
+            draw.AddText(at + new Vector2((size.X - ImGui.CalcTextSize(text).X) / 2, 16 * U - last.Ago * 12 * U), C(SewingGame.Color(last.Score) with { W = 1 - last.Ago }), text);
+        }
+        draw.PopClipRect();
+        if (game.Finished && !_told)
+            FinishRemake(game);
+
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(game.Twisted ? Warn : Dim, game.Finished ? "" : game.Twisted ? "That's the right place, but it's turned the wrong way. Scroll to turn it."
+            : game.Laying ? config.EasySewing ? "Drag every part to where it belongs." : "Drag every part to where it belongs. Scroll or right-click to turn it. The clock starts when you pick one up."
+            : "Hold the button on the ring and follow the chalk line. Let go to rest.");
+    }
+
+    private void FinishRemake(RemakeGame game)
+    {
+        _told = true;
+        var open = destroyer.Remake(game.Slot, game.Failed, SewingGame.Bonus(game.Quality, config.SewBest, config.SewWorst));
+        var grade = SewingGame.GradeOf(game.Quality);
+        _resultColor = open != null && grade >= Grade.Good ? Good : Warn;
+        var piece = destroyer.Strength(game.Slot) - 1;
+        _result = open == null ? "This piece was already repaired."
+            : $"{(game.RanOut ? "Out of time. " : "")}{Praise[(int)grade]} work, {game.Quality:0} of 100. "
+            + (open > 0 ? $"{(open == 1 ? "1 rip is" : $"{open} rips are")} still open. " : "")
+            + (MathF.Abs(piece) < 0.005f ? "As strong as usual." : $"Takes {MathF.Abs(piece) * 100:0}% {(piece > 0 ? "more" : "less")} damage to rip.");
+    }
 
     private void Play(SewingGame game)
     {

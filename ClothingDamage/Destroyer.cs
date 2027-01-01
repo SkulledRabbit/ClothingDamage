@@ -182,6 +182,28 @@ public sealed class Destroyer : IDisposable
         return true;
     }
 
+    /// <summary> Bring a destroyed piece back as if it was made again. </summary>
+    /// <param name="open"> How many rips stay, because that many seams didn't hold. Never so many that it's nearly gone again. </param>
+    /// <returns> How many rips stay, or null if it isn't destroyed anymore. </returns>
+    public int? Remake(int slot, int open, float bonus)
+    {
+        var s = Slots[slot];
+        if (!s.Destroyed || s.Rips.Any(Closing))
+            return null;
+        // The smallest ones, which look the most like a seam that came apart.
+        static float Size(Rip r) => r.More.Prepend(r.Path).Sum(l => l.Sum(p => p.Radius * p.Radius) + l.Zip(l.Skip(1)).Sum(p => System.Numerics.Vector3.Distance(p.First.Point, p.Second.Point) * p.First.Radius));
+        open = Math.Clamp(open, 0, s.Rips.Count / 3);
+        var close = s.Rips.OrderBy(Size).Skip(open).ToList();
+        _close.AddRange(close.Select(r => (s, r)));
+        _byHand = true;
+        _seams.Forget(slot, s.Equipped);
+        _seams.Add(slot, s.Equipped, bonus);
+        // With durability, it stays like this until more is lost. Every closed rip is counted once more when it's taken out.
+        if (FollowsItems && _worn[slot] is { } w)
+            _offset[(slot, s.Equipped)] = Profile.RipsAt(w.Durability, Strength(slot), s.Covered) - open - close.Count;
+        return open;
+    }
+
     /// <summary> How much damage it takes to rip this piece, compared to normal. </summary>
     public float Strength(int slot) => _seams.Strength(slot, Slots[slot].Equipped);
 

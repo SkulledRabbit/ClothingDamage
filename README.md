@@ -259,9 +259,18 @@ Good seams last until the piece is destroyed, you log out, or the plugin restart
 
 **Sew a random rip** picks one for you and starts right away.
 
+**Remaking destroyed gear.** A destroyed piece has nothing left to sew up, so it has to be made again in a harder game:
+
+1. **Lay it out.** The piece is cut into 5 to 8 parts that lie around the table. Drag each one to where it belongs on the outline, and turn it with the mouse wheel or a right click.
+2. **Sew it.** Hold the button on the ring and follow the chalk line. The cloth feeds itself, a little faster with every seam. You can let go to rest, but one clock runs for everything from the first part you pick up.
+
+Your result is the average of all seams, and counts for the piece's strength like any other seam. Seams below 35 points don't hold, and each of those leaves one rip open, up to a third of the rips the piece had. However badly it goes, you always get the piece back. **Easy sewing** starts with every part the right way round, shows where they go, and has no clock. To sew destroyed gear rip by rip instead, turn off **Remake destroyed gear**.
+
 ### 16. Thread and quests
 
 With **Requires thread** on, sewing uses up thread. One thread is good for every rip a piece has at that moment, or only for a single rip if you prefer. It's used with your first stitch, and stopping halfway doesn't cost another one.
+
+Remaking a destroyed piece uses 3 threads, however many rips it has, because that number depends on your settings. You can change it with **Remaking a piece uses**. It's used when you pick up the first part. Trying again is free, and so is sewing the rips that stay open.
 
 Three quests are on offer at a time, and all of them count at once. A finished one is replaced by another. You can swap a quest for a different one twice a day, and turn off kinds you don't like. Swaps come back at the game's daily reset (15:00 UTC), and every quest you finish gives one back, up to the limit. The limit can be set from 0 to 10.
 
@@ -362,7 +371,7 @@ On other systems, add `-p:DalamudLibPath=/path/to/dalamud/` with the slash at th
 | `Core/Tear.cs`, `Core/Merge.cs` | Rip shapes, cutting, merging |
 | `Core/View.cs` | Drawing the picture of the gear, and finding what was clicked |
 | `Core/Stroke.cs` | Turning drawn lines into rips |
-| `Core/Sewing.cs` | The sewing game, and how strong seams are |
+| `Core/Sewing.cs`, `Core/Remake.cs` | The two sewing games, and how strong seams are |
 | `Core/Loose.cs` | Finding cloth that would fall off |
 | `Core/Body.cs`, `Core/Garment.cs` | Fitting the body, putting a torn piece together |
 | `Core/Reshape.cs`, `Core/Joint.cs` | Converting the body between races, closing gaps at elbows and knees |

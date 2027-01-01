@@ -512,6 +512,7 @@ public sealed class SettingsWindow : Window
             Check("Easy sewing", ref _config.EasySewing, "Larger marks, fewer stitches, no clock, and the cloth holds still");
             Slider("Best seam", ref _config.SewBest, 0, 200, "%d%% harder to rip");
             Slider("Worst seam", ref _config.SewWorst, 0, 75, "%d%% easier to rip");
+            Check("Remake destroyed gear", ref _config.Remake, "A destroyed piece can't be sewn rip by rip. Instead you lay out its parts and sew them together, which is harder.\nSeams that don't hold come back as rips");
             Check("Requires thread", ref _config.NeedThread, "Sewing uses up thread. Earn more with the quests in the Sewing tab, or by repairing your items");
             if (_config.NeedThread)
             {
@@ -522,6 +523,8 @@ public sealed class SettingsWindow : Window
                     _config.ThreadPerRip = one == 1;
                     _save();
                 }
+                if (_config.Remake)
+                    Slider("Remaking a piece uses", ref _config.RemakeThread, 0, 20, _config.RemakeThread == 0 ? "nothing" : _config.RemakeThread == 1 ? "1 thread" : "%d threads", "For a destroyed piece as a whole, however many rips it has");
                 Slider("Repairing items fills up to", ref _config.ThreadRefill, 0, 100, _config.ThreadRefill == 0 ? "off" : _config.ThreadRefill == 1 ? "1 thread" : "%d threads", "When you repair worn gear at a mender or with dark matter, your thread goes up to this.\nIf you already have more, nothing changes");
                 Slider("Quest rewards", ref _config.ThreadReward, 1, 10, _config.ThreadReward == 1 ? "normal" : "%d times as much");
                 Slider("Quest swaps each day", ref _config.Swaps.Most, 0, 10, _config.Swaps.Most == 0 ? "none" : "%d", "How often you can trade a quest for a different one.\nThey fill up at the daily reset, and every quest you finish gives one back");
