@@ -51,7 +51,10 @@ public sealed class Plugin : IDalamudPlugin
         _errands = new Errands(config, _destroyer, Framework, Objects, Client, Duty, Fates, Aetherytes, Data, Gui, Chat, Log, () => Interface.SavePluginConfig(config));
         _ipc = new Ipc(Interface, config, _destroyer, _errands, Framework, Log);
         _figure = new Figure(_destroyer, (w, h, p) => Textures.CreateFromRaw(RawImageSpecification.Rgba32(w, h), p, "Clothing Damage picture"), Log);
-        _settings = new SettingsWindow(config, _destroyer, _errands, _figure, game, Data, Textures, () => Interface.SavePluginConfig(config), _pedal = new Pedal(Keys, Framework));
+        var dresser = new Dresser(Interface, Objects, Data, Log);
+        _destroyer.Layers = new Layers(config, _destroyer, dresser, Log);
+        var layers = new LayersTab(config, _destroyer.Layers, dresser, Data, Textures, () => Interface.SavePluginConfig(config));
+        _settings = new SettingsWindow(config, _destroyer, _errands, _figure, game, Data, Textures, () => Interface.SavePluginConfig(config), _pedal = new Pedal(Keys, Framework), layers);
         _windows.AddWindow(_settings);
         Style.Icons = () => UiBuilder.IconFont;
         _bar = new InfoBar(config, _destroyer, Bar, Framework, Client, Log, () => Gui.GetAddonByName("_DTR") is { IsNull: false } d && d.Scale > 0 ? d.Scale : 1,
@@ -106,6 +109,7 @@ public sealed class Plugin : IDalamudPlugin
         _ipc.Dispose();
         _errands.Dispose();
         _figure.Dispose();
+        _destroyer.Layers?.Stop();
         _destroyer.Dispose();
     }
 }

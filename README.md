@@ -35,7 +35,7 @@ Optional:
 
 | Plugin | What it adds |
 |---|---|
-| Glamourer | Used by the sync plugins below, and helps them notice changes |
+| Glamourer | Needed for **Layers**. The sync plugins below use it as well, and it helps them notice changes |
 | Lightless Sync or Sundouleia | Players you are paired with see your torn gear |
 | Moodles | Statuses on your character that describe the damage |
 
@@ -64,6 +64,7 @@ Slots are `head`, `body`, `hands`, `legs` and `feet`. Up to 20 rips can be added
 | Tab | What's in it |
 |---|---|
 | **Status** | How torn each piece is, buttons to rip and repair, and how many rips are pending and what they're waiting for |
+| **Layers** | What shows beneath each piece once it's destroyed |
 | **Draw tears** | Tear your gear yourself by drawing on it |
 | **Sewing** | Sew rips up in a small game, and remake destroyed gear in a larger one. Only there with **Sew rips up by hand** turned on. With **Requires thread**, your thread and quests are here too |
 | **Settings** | Everything else, in groups on the left. The search at the top finds a setting by its name or description |
@@ -194,6 +195,18 @@ A piece is destroyed when less than a set share of its cloth is left (25% by def
 **When gear rips** shows the numbers for what you're wearing. Rips are sized to match, so they look about the same on small and large gear.
 
 Each set of gear also has rules about what it hides, such as a helmet hiding your hair. Destroyed gear gets the rules of ordinary clothes that hide nothing. Torn helmets keep their own rules except for the ones that hide your head, and torn gloves and boots all except those that hide sleeves and trouser legs.
+
+**Layers.** Normally, a destroyed piece leaves your small clothes. With **Use layers** in the **Layers** tab, you choose what comes first instead, for example boots, then socks, then small clothes. Each of the five slots has its own list, as long as you like.
+
+- A layer is any item for that slot, with its dyes and any number of Penumbra mods. Only mods that change the slot are listed. Click one of the items a mod changes, and the layer wears it.
+- Options of a mod stay as they are in Penumbra unless you choose something else for the layer.
+- **Try on** shows a layer right away. It comes off again when you leave the tab.
+- Layers are ripped and sewn up like any other gear. With **Can't be ripped**, a layer stays, and nothing beneath it shows.
+- Repairing or remaking the piece puts it back on, and the layers beneath it are whole again. If healing repairs your gear, the layer is repaired first and the piece after that.
+- With item durability, all layers share it. With two layers, the boots are gone at 66%, the first layer at 33%, and the last at 0%.
+- The percentages in the info bar count all layers together.
+
+Glamourer puts the items on, so it has to be installed. If you change gear or job, you get the new gear as usual, and the layer is back once you wear the torn piece again. Mods are turned on with Penumbra's temporary settings, which don't change yours and are taken back afterwards. They apply to your whole character during that time, so a mod that also changes other gear changes that too.
 
 ### 9. Showing it in game
 
@@ -329,7 +342,7 @@ Thread and quests are saved with the settings, so all of your characters share t
 | Your character's health, job, race, skeleton, worn gear and item durability. With thread turned on, also where you are, enemies fighting you, FATEs around you, finished duties and unlocked aetherytes | Torn models in Penumbra's mod folder, or in its own settings folder with sharing off |
 | Whether you're in combat, PvP or a sanctuary | Its settings, and for each character what is torn |
 | Space, A, D and the arrow keys while you sew parts together | The same keys, which the game sees as not pressed during that time |
-| Gear and body model files | Temporary Penumbra changes, and Moodles statuses if enabled |
+| Gear and body model files, and with layers your Glamourer look and your list of mods | Temporary Penumbra changes, the items of your layers in Glamourer, and Moodles statuses if enabled |
 
 It makes no web requests, sends nothing to the game's servers and presses no buttons for you.
 
@@ -398,6 +411,7 @@ On other systems, add `-p:DalamudLibPath=/path/to/dalamud/` with the slash at th
 | `Core/Size.cs` | How much a piece of gear covers |
 | `Pedal.cs` | The keys for sewing |
 | `RepairButton.cs` | The button next to the game's repair window |
+| `Layers.cs`, `LayersTab.cs`, `Dresser.cs`, `Core/Layer.cs` | Layers: when they show, choosing them, and asking Glamourer and Penumbra to put them on |
 | `Ipc.cs` | What other plugins can ask for |
 | `Destroyer.cs` | Turns damage into rips and keeps the character up to date |
 | `Game.cs`, `Moodles.cs` | Everything that talks to the game and to other plugins |

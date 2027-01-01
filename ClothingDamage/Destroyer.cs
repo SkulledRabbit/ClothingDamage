@@ -52,6 +52,10 @@ public sealed class Destroyer : IDisposable
     private readonly ICondition _condition;
     private readonly IPluginLog _log;
     public readonly Store Store;
+
+    /// <summary> What is beneath the gear, if the player uses that. </summary>
+    public Layers? Layers { get; set; }
+    public ushort Race => _race;
     private readonly Random _rng = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly Func<ulong> _character;
@@ -173,6 +177,7 @@ public sealed class Destroyer : IDisposable
             foreach (var (slot, gear, by) in m.Offsets)
                 _offset[(slot, gear)] = by;
             m.Worn.CopyTo(_worn, 0);
+            Layers?.Load(m.Layers.Select(l => (l.Slot, l.Level, l.Key, new Layers.Worn(l.Equipped, l.Race, l.Item, l.Dyes))));
             _log.Information($"Torn gear from last time: {m.Pieces.Count} pieces");
         }
         catch (Exception e)
@@ -187,6 +192,7 @@ public sealed class Destroyer : IDisposable
             Save(true);
         _who = 0;
         _seen = _zoned = false;
+        Layers?.Leave();
         Repair();
         _seams.Clear();
         _sanctuary = new SanctuaryWatch();
@@ -211,8 +217,9 @@ public sealed class Destroyer : IDisposable
             m.Seams.AddRange(_seams.All);
             m.Offsets.AddRange(_offset.Where(o => o.Value != 0).Select(o => (o.Key.Item1, o.Key.Item2, o.Value)));
             _worn.CopyTo(m.Worn, 0);
+            m.Layers.AddRange(Layers?.Saved.Select(l => (l.Slot, l.Level, l.Key, l.Top.Equipped, l.Top.Race, l.Top.Item, l.Top.Dyes)) ?? []);
         }
-        var data = m.Pieces.Count + m.Seams.Count + m.Offsets.Count > 0 ? m.Write() : null;
+        var data = m.Pieces.Count + m.Seams.Count + m.Offsets.Count + m.Layers.Count > 0 ? m.Write() : null;
         _saving = _saving.ContinueWith(_ =>
         {
             try
@@ -286,7 +293,7 @@ public sealed class Destroyer : IDisposable
         if (!Close(slot, rip))
             return false;
         // With durability, only this rip should go now. The new strength counts for what is lost from here on.
-        int Asked() => _worn[slot] is { } w ? Profile.RipsAt(w.Durability, Strength(slot), Slots[slot].Covered) : 0;
+        int Asked() => _worn[slot] is { } w ? Profile.RipsAt(Share(slot, w.Durability), Strength(slot), Slots[slot].Covered) : 0;
         var before = Asked();
         _seams.Add(slot, Slots[slot].Equipped, bonus);
         Keep();
@@ -299,12 +306,21 @@ public sealed class Destroyer : IDisposable
     /// <returns> How many rips stay, or null if it isn't destroyed anymore. </returns>
     public int? Remake(int slot, int open, float bonus)
     {
-        var s = Slots[slot];
-        if (!s.Destroyed || s.Rips.Any(Closing))
+        if (Ruin(slot) is not { } s || s.Rips.Any(Closing))
             return null;
         // The smallest ones, which look the most like a seam that came apart.
         static float Size(Rip r) => r.More.Prepend(r.Path).Sum(l => l.Sum(p => p.Radius * p.Radius) + l.Zip(l.Skip(1)).Sum(p => System.Numerics.Vector3.Distance(p.First.Point, p.Second.Point) * p.First.Radius));
         open = Math.Clamp(open, 0, s.Rips.Count / 3);
+        if (Layers?.Top(slot) is var (gear, _))
+        {
+            var rest = s.Rips.OrderBy(Size).Take(open).ToList();
+            Revive(slot, rest);
+            _seams.Forget(slot, gear);
+            _seams.Add(slot, gear, bonus);
+            if (FollowsItems && _worn[slot] is { } at)
+                _offset[(slot, gear)] = Profile.RipsAt(Share(slot, at.Durability), _seams.Strength(slot, gear), s.Covered) - open;
+            return open;
+        }
         var close = s.Rips.OrderBy(Size).Skip(open).ToList();
         _close.AddRange(close.Select(r => (s, r)));
         _byHand = true;
@@ -326,7 +342,9 @@ public sealed class Destroyer : IDisposable
         var s = Slots[slot];
         if ((s.Equipped & 0xFFFF) == 0 || s.Problem != null)
             return null;
-        return s.Destroyed ? 0 : scaled ? Math.Clamp(1 - (1 - s.Remaining) / (1 - _config.DestroyedAtPercent / 100f), 0.01f, 1) : s.Remaining;
+        var left = s.Destroyed ? 0 : scaled ? Math.Clamp(1 - (1 - s.Remaining) / (1 - _config.DestroyedAtPercent / 100f), 0.01f, 1) : s.Remaining;
+        // With layers, it's how much of all of them together.
+        return Layers?.Depth(slot) is (var now, > 1 and var of) ? now >= of ? 0 : (of - 1 - now + left) / of : left;
     }
 
     public void ForgetSeams() => _seams.Clear();
@@ -433,6 +451,9 @@ public sealed class Destroyer : IDisposable
             if (_frame % 20 == 0)
             {
                 WatchGear(player.Address);
+                // Other plugins need a moment to dress the character after logging in.
+                if (DateTime.UtcNow - _entered > TimeSpan.FromSeconds(2))
+                    Layers?.Look();
                 WatchSanctuary();
                 UpdateStatus();
             }
@@ -472,7 +493,7 @@ public sealed class Destroyer : IDisposable
 
         var p = Profile;
         var (hurt, healed) = Health.Update(player.CurrentHp, player.MaxHp, p, Seams.Share(Enumerable.Range(0, 5)
-            .Where(i => _config.Slots[i] && !Slots[i].Destroyed && Slots[i].Problem == null && (Slots[i].Equipped & 0xFFFF) != 0).Select(i => ((float)Weight[i], Strength(i)))));
+            .Where(i => _config.Slots[i] && !Slots[i].Destroyed && Layers?.Solid(i) is not true && Slots[i].Problem == null && (Slots[i].Equipped & 0xFFFF) != 0).Select(i => ((float)Weight[i], Strength(i)))));
         var dead = player.CurrentHp == 0;
         var died = dead && !_dead;
         _dead = dead;
@@ -503,7 +524,7 @@ public sealed class Destroyer : IDisposable
         for (var i = 0; i < 5; ++i)
         {
             var now = Game.Durability(i);
-            if (_config.RepairWithItem && !FollowsItems && now is { } n && _worn[i] is { } w && n.Item == w.Item && n.Durability > w.Durability + 0.001f)
+            if ((FollowsItems ? Layers?.Top(i) != null : _config.RepairWithItem) && now is { } n && _worn[i] is { } w && n.Item == w.Item && n.Durability > w.Durability + 0.001f)
                 RepairSlot(i);
             if (now is { } x && _worn[i] is { } y && (x.Item != y.Item || x.Durability > y.Durability + 0.001f))
                 _offset.Remove((i, Slots[i].Equipped));
@@ -521,7 +542,9 @@ public sealed class Destroyer : IDisposable
     }
 
     /// <summary> Torn gear that isn't worn right now. </summary>
-    public IEnumerable<(int Slot, uint Equipped, ushort Race)> Stored => _wardrobe.Where(w => w.Value.Rips.Count > 0).Select(w => w.Key);
+    public IEnumerable<(int Slot, uint Equipped, ushort Race)> Stored => _wardrobe.Where(w => w.Value.Rips.Count > 0 && Layers?.Top(w.Key.Slot) != (w.Key.Equipped, w.Key.Race) && !IsLayer(w.Key)).Select(w => w.Key);
+
+    private bool IsLayer((int Slot, uint Equipped, ushort Race) k) => Layers?.Has(k.Slot, k.Equipped) is true;
 
     /// <summary> Those of them that the game has nothing to repair on, because the item is at 100% or more. </summary>
     public List<(int Slot, uint Equipped, ushort Race)> StoredFull() => Stored.Where(k => _lowest(k.Slot, _wardrobe[k].Item) >= 1).ToList();
@@ -601,10 +624,9 @@ public sealed class Destroyer : IDisposable
             _moodles.Hide();
             return;
         }
-        // A piece counts as fully torn at the point where it is destroyed.
-        var left = 1 - _config.DestroyedAtPercent / 100f;
-        var pieces = Slots.Select((s, i) => (s.Equipped & 0xFFFF) == 0 || s.Problem != null ? (Statuses.Piece?)null
-            : new Statuses.Piece(Game.SlotNames[i], _config.Slots[i], Math.Clamp((1 - s.Remaining) / left, 0, 1), s.Destroyed, s.Rips.Count)).ToList();
+        // A piece counts as fully torn at the point where it is destroyed, with everything beneath it.
+        var pieces = Slots.Select((s, i) => Cloth(i, true) is not { } left ? (Statuses.Piece?)null
+            : new Statuses.Piece(Game.SlotNames[i], _config.Slots[i], s.Rips.Count == 0 && left >= 1 ? 0 : 1 - left, left <= 0, s.Rips.Count)).ToList();
         _moodles.Show(Statuses.Pick(_config.Messages, pieces, DefaultIcon));
     }
 
@@ -775,7 +797,7 @@ public sealed class Destroyer : IDisposable
         _byHand = false;
         while (_pending.TryDequeue(out var wanted))
         {
-            var i = Pick(Enumerable.Range(0, 5).Where(k => (wanted.Slot is { } w ? w == k : _config.Slots[k]) && !Slots[k].Destroyed && Usable(player, k)), wanted.Slot == null);
+            var i = Pick(Enumerable.Range(0, 5).Where(k => (wanted.Slot is { } w ? w == k : _config.Slots[k]) && !Slots[k].Destroyed && Layers?.Solid(k) is not true && Usable(player, k)), wanted.Slot == null);
             if (i < 0)
                 continue;
             if (wanted.Own is { } own)
@@ -798,7 +820,12 @@ public sealed class Destroyer : IDisposable
         {
             var i = Pick(Enumerable.Range(0, 5).Where(k => Slots[k].Rips.Count > (plan.GetValueOrDefault(k) is { } w ? w.Heal + w.Close.Count : 0)));
             if (i < 0)
+            {
+                // The layers are whole. So what was destroyed above them comes back next, with part of its rips.
+                if (Enumerable.Range(0, 5).Where(k => Layers?.Top(k) != null && Ruin(k) != null).ToList() is { Count: > 0 } gone && gone[_rng.Next(gone.Count)] is var k2)
+                    Revive(k2, Ruin(k2)!.Rips.Take(Ruin(k2)!.Rips.Count * 3 / 4).ToList());
                 break;
+            }
             ++For(i).Heal;
             Shift(i, 1);
         }
@@ -815,9 +842,9 @@ public sealed class Destroyer : IDisposable
         if (FollowsItems)
             for (var i = 0; i < 5; ++i)
             {
-                if (!_config.Slots[i] || _worn[i] is not { } worn || profile.FitToSize && Slots[i].Covered == null)
+                if (!_config.Slots[i] || Layers?.Solid(i) is true || _worn[i] is not { } worn || profile.FitToSize && Slots[i].Covered == null)
                     continue;
-                var want = Math.Clamp(profile.RipsAt(worn.Durability, Strength(i), Slots[i].Covered) - _offset.GetValueOrDefault((i, Slots[i].Equipped)), 0, 200);
+                var want = Math.Clamp(profile.RipsAt(Share(i, worn.Durability), Strength(i), Slots[i].Covered) - _offset.GetValueOrDefault((i, Slots[i].Equipped)), 0, 200);
                 var s = Slots[i];
                 // Comes back as it was, destroyed or not.
                 if (s.Restore && want == s.Rips.Count)
@@ -1010,6 +1037,9 @@ public sealed class Destroyer : IDisposable
                 _apart.Add((Slots[p.Under].Equipped, Slots[p.Over].Equipped));
         Keep();
         Publish();
+        // Right away, so that the next layer loads instead of nothing.
+        foreach (var r in results.Where(r => r.Destroyed && Slots[r.Index] == r.Slot))
+            Layers?.Fell(r.Index);
     }
 
     private void WatchReload(nint player)
@@ -1089,7 +1119,69 @@ public sealed class Destroyer : IDisposable
         if (Reset(i))
             Publish();
         Changed?.Invoke(i);
+        Layers?.Mended(i);
     }
+
+    // ---- Layers ----
+
+    /// <summary> Whether gear that looks like this is destroyed, worn or not. </summary>
+    public bool IsGone(int slot, uint equipped)
+        => Slots[slot].Equipped == equipped ? Slots[slot].Destroyed : _wardrobe.TryGetValue((slot, equipped, _race), out var s) && s.Destroyed;
+
+    /// <summary> Forget the damage of some gear in a slot. </summary>
+    public void Drop(int slot, IReadOnlySet<uint> looks)
+    {
+        foreach (var k in _wardrobe.Keys.Where(k => k.Slot == slot && looks.Contains(k.Equipped)).ToList())
+            _wardrobe.Remove(k);
+        foreach (var l in looks)
+        {
+            _offset.Remove((slot, l));
+            _seams.Forget(slot, l);
+        }
+        Keep();
+        if (!looks.Contains(Slots[slot].Equipped) || Slots[slot] is { File: null, Rips.Count: 0 })
+            return;
+        ++_generation;
+        if (Reset(slot))
+            Publish();
+        Changed?.Invoke(slot);
+    }
+
+    /// <summary> Load a piece anew, because other mods are on now. </summary>
+    public void Renew(int slot)
+    {
+        ++_generation;
+        if (Reset(slot))
+            Publish();
+        Changed?.Invoke(slot);
+        if (_objects.LocalPlayer is { } me)
+            Game.ReloadSlot(me.Address, slot);
+    }
+
+    /// <summary> The destroyed piece that can be made again: the gear that a layer stands in for, or what is worn. </summary>
+    public Slot? Ruin(int slot)
+        => Layers?.Top(slot) is var (gear, race) ? _wardrobe.GetValueOrDefault((slot, gear, race)) is { Destroyed: true, Rips.Count: > 0 } top ? top : null
+            : Slots[slot] is { Destroyed: true, Rips.Count: > 0 } s ? s : null;
+
+    /// <summary> Bring the gear back that a layer stands in for. </summary>
+    /// <param name="keep"> The rips it still has. </param>
+    private void Revive(int slot, List<Rip> keep)
+    {
+        if (Layers?.Top(slot) is not var (gear, race))
+            return;
+        if (keep.Count == 0)
+            _wardrobe.Remove((slot, gear, race));
+        else
+        {
+            var old = _wardrobe[(slot, gear, race)];
+            _wardrobe[(slot, gear, race)] = new Slot { Equipped = gear, Rips = keep, Covered = old.Covered, Item = old.Item, Condition = old.Condition, Restore = true };
+        }
+        Layers!.Up(slot);
+    }
+
+    /// <summary> Durability counts for all layers together, so each one gets its share of it. </summary>
+    private float Share(int slot, float durability)
+        => Layers?.Depth(slot) is (var now, > 1 and var of) ? Math.Clamp(durability * of - (of - 1 - now), 0, 1) : durability;
 
     /// <summary> With durability, only repairing the item itself counts. </summary>
     private void AutoRepair()
@@ -1113,12 +1205,15 @@ public sealed class Destroyer : IDisposable
         var torn = false;
         for (var i = 0; i < 5; ++i)
             torn |= Reset(i);
-        if (!torn)
-            return;
-        try { Publish(); }
-        catch (Exception e) { Fail("Repairing failed", e); }
+        if (torn)
+        {
+            try { Publish(); }
+            catch (Exception e) { Fail("Repairing failed", e); }
+            for (var i = 0; i < 5; ++i)
+                Changed?.Invoke(i);
+        }
         for (var i = 0; i < 5; ++i)
-            Changed?.Invoke(i);
+            Layers?.Mended(i);
     }
 
     public string Report()

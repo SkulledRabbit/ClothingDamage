@@ -10,11 +10,13 @@ public sealed class Memory
     public readonly List<Piece> Pieces = [];
     public readonly List<(int Slot, uint Gear, float[] Bonus)> Seams = [];
     public readonly List<(int Slot, uint Gear, int By)> Offsets = [];
+    /// <summary> Layers that took the place of gear: which one, what it looks like, and what was worn before. </summary>
+    public readonly List<(int Slot, int Level, uint Key, uint Equipped, ushort Race, ulong Item, byte[] Dyes)> Layers = [];
     /// <summary> Which items were worn and how durable they were, to notice if one is repaired in the meantime. </summary>
     public readonly (uint Item, float Durability)?[] Worn = new (uint, float)?[5];
 
     private const uint Mark = 0x52544443; // "CDTR"
-    private const int Version = 2, Most = 20000;
+    private const int Version = 3, Most = 20000;
 
     public byte[] Write()
     {
@@ -72,6 +74,18 @@ public sealed class Memory
             w.Write(x?.Item ?? 0);
             w.Write(x?.Durability ?? 0);
         }
+        w.Write(Layers.Count);
+        foreach (var l in Layers)
+        {
+            w.Write(l.Slot);
+            w.Write(l.Level);
+            w.Write(l.Key);
+            w.Write(l.Equipped);
+            w.Write(l.Race);
+            w.Write(l.Item);
+            w.Write(l.Dyes.ElementAtOrDefault(0));
+            w.Write(l.Dyes.ElementAtOrDefault(1));
+        }
         w.Flush();
         return stream.ToArray();
     }
@@ -99,7 +113,7 @@ public sealed class Memory
         try
         {
             // The first version didn't know which item a piece belongs to.
-            if (r.ReadUInt32() != Mark || r.ReadInt32() is var version && version is not (1 or Version))
+            if (r.ReadUInt32() != Mark || r.ReadInt32() is var version && version is not (>= 1 and <= Version))
                 throw new InvalidDataException("Not written by this version");
             var m = new Memory();
             for (var n = Count(); n > 0; --n)
@@ -128,6 +142,8 @@ public sealed class Memory
             for (var i = 0; i < 5; ++i)
                 if ((r.ReadUInt32(), Number()) is (> 0, _) x)
                     m.Worn[i] = x;
+            for (var n = version > 2 ? Count() : 0; n > 0; --n)
+                m.Layers.Add((Slot(), Count(), r.ReadUInt32(), r.ReadUInt32(), r.ReadUInt16(), r.ReadUInt64(), [r.ReadByte(), r.ReadByte()]));
             return m;
         }
         catch (EndOfStreamException)

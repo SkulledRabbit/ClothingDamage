@@ -71,7 +71,7 @@ public sealed class Errands : IDisposable
     }
 
     // Making a piece again is paid for once, however often it's tried.
-    public bool Cut(int slot) => !On || _config.RemakeThread <= 0 || _destroyer.Slots[slot].Rips is { Count: > 0 } all && all.All(r => r.Cut);
+    public bool Cut(int slot) => !On || _config.RemakeThread <= 0 || _destroyer.Ruin(slot) is { } s && s.Rips.All(r => r.Cut);
     public bool CanRemake(int slot) => Cut(slot) || _config.Thread >= _config.RemakeThread;
 
     public void UseForRemake(int slot)
@@ -80,7 +80,7 @@ public sealed class Errands : IDisposable
             return;
         _config.Thread -= _config.RemakeThread;
         // What is still open afterwards can be sewn with what is left over.
-        _destroyer.Slots[slot].Rips.ForEach(r => r.Cut = r.Threaded = true);
+        _destroyer.Ruin(slot)?.Rips.ForEach(r => r.Cut = r.Threaded = true);
         _destroyer.Keep();
         _save();
     }
@@ -88,7 +88,7 @@ public sealed class Errands : IDisposable
     /// <summary> It went so badly that the cloth can't be used again. </summary>
     public void Spoil(int slot)
     {
-        _destroyer.Slots[slot].Rips.ForEach(r => r.Cut = false);
+        _destroyer.Ruin(slot)?.Rips.ForEach(r => r.Cut = false);
         _destroyer.Keep();
     }
 

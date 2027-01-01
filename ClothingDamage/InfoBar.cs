@@ -171,7 +171,7 @@ public sealed partial class InfoBar : IDisposable
         => draw.AddText(new Vector2(x - ImGui.CalcTextSize(text).X, y), C(color), text);
 
     private string Text(int slot, BarShows what)
-        => what is BarShows.Clothing && _destroyer.Slots[slot].Destroyed ? "destroyed"
+        => what is BarShows.Clothing && _destroyer.Cloth(slot) <= 0 ? "destroyed"
             : what is BarShows.Clothing && Hidden(slot) ? "hidden"
             : Value(slot, what, false) is { } v ? Percent(v) : "-";
 

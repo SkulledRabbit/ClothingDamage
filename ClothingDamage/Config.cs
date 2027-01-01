@@ -89,6 +89,9 @@ public sealed class Config : IPluginConfiguration
     public List<Quest> Quests = [];
     public SwapCount Swaps = new();
     public bool Highlight = true;
+    /// <summary> What shows when a piece is destroyed, for each slot from the outside in. Small clothes come after the last one. </summary>
+    public bool UseLayers;
+    public List<Layer>[] Layers = [[], [], [], [], []];
     /// <summary> An entry in the server info bar that opens the window. </summary>
     public bool InfoBar;
     public BarShows BarShows;
@@ -154,6 +157,8 @@ public sealed class Config : IPluginConfiguration
     {
         if (Slots.Length != 5)
             Slots = [false, true, true, true, true];
+        if (Layers is not { Length: 5 } || Layers.Any(l => l == null))
+            Layers = [[], [], [], [], []];
         if (Messages.Count == 0)
             Messages =
             [

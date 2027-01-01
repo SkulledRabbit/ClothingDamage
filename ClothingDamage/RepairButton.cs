@@ -18,7 +18,7 @@ public sealed class RepairButton(Config config, Destroyer destroyer, Func<(Vecto
 
     /// <summary> Torn pieces that only repairing the item would fix, while the game says there is nothing to repair. </summary>
     private List<int> Waiting()
-        => config.RepairWithItem || destroyer.FollowsItems ? Enumerable.Range(0, 5).Where(i => destroyer.Slots[i].Rips.Count > 0 && full(i)).ToList() : [];
+        => config.RepairWithItem || destroyer.FollowsItems ? Enumerable.Range(0, 5).Where(i => (destroyer.Slots[i].Rips.Count > 0 || destroyer.Ruin(i) != null) && full(i)).ToList() : [];
 
     /// <summary> Call while drawing windows. </summary>
     public void Draw()

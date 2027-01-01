@@ -40,7 +40,7 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
                 _game = null;
         }
         // Repaired some other way, or something else is worn now.
-        if (_remake is { Finished: false } unfinished && (destroyer.Slots[unfinished.Slot] != _remaking || !_remaking.Destroyed))
+        if (_remake is { Finished: false } unfinished && destroyer.Ruin(unfinished.Slot) != _remaking)
             _remake = null;
         if (_remake != null)
             PlayRemake(_remake);
@@ -116,7 +116,7 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
                 }
             Tip("Picks one and starts sewing right away. Only picks from the piece you're looking at");
         }
-        if (Enumerable.Range(0, 5).Any(Gone))
+        if (Enumerable.Range(0, 5).Any(Ruined))
         {
             Title("Destroyed");
             var why = errands.WhyNotRemake();
@@ -124,13 +124,13 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
                 Say(why, Warn);
             for (var i = 0; i < 5; ++i)
             {
-                if (!Gone(i))
+                if (!Ruined(i))
                     continue;
                 using var id = ImRaii.PushId(i);
                 ImGui.AlignTextToFramePadding();
                 ImGui.TextUnformatted(Game.SlotNames[i]);
                 ImGui.SameLine(66 * U);
-                using (ImRaii.Disabled(why != null || !errands.CanRemake(i) || destroyer.Slots[i].Rips.Any(destroyer.Closing)))
+                using (ImRaii.Disabled(why != null || !errands.CanRemake(i) || destroyer.Ruin(i)!.Rips.Any(destroyer.Closing)))
                     if (Main("Remake", new Vector2(-1, 0)))
                         StartRemake(i);
                 Tip(errands.Cut(i) ? "Lay out the parts and sew them together" : $"Lay out the parts and sew them together.\nUses {Errands.Spools(config.RemakeThread)}. You have {config.Thread}");
@@ -230,13 +230,15 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
     public void Stop() => (_game, _remake) = (null, null);
 
     /// <summary> Destroyed, and can't be sewn rip by rip. </summary>
+    private bool Ruined(int slot) => config.Remake && destroyer.Ruin(slot) != null;
+
     private bool Gone(int slot) => config.Remake && destroyer.Slots[slot] is { Destroyed: true, Rips.Count: > 0 };
 
     private void StartRemake(int slot)
     {
-        if (!Gone(slot) || !errands.CanRemake(slot) || errands.WhyNotRemake() != null)
+        if (!Ruined(slot) || !errands.CanRemake(slot) || errands.WhyNotRemake() != null)
             return;
-        (_remaking, _remake, _rip, _result, _told) = (destroyer.Slots[slot], new RemakeGame(slot, config.EasySewing, Random.Shared.Next(), config.SewByClick, config.RemakeSpeed / 100f, config.RemakeTime / 100f), null, "", false);
+        (_remaking, _remake, _rip, _result, _told) = (destroyer.Ruin(slot), new RemakeGame(slot, config.EasySewing, Random.Shared.Next(), config.SewByClick, config.RemakeSpeed / 100f, config.RemakeTime / 100f), null, "", false);
     }
 
     private void PlayRemake(RemakeGame game)

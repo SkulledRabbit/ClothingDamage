@@ -26,9 +26,10 @@ public sealed partial class SettingsWindow : Window
     private string _iconSearch = "";
     private readonly SewingTab _sewing;
     private readonly TearTab _tears;
+    private readonly LayersTab _layers;
     private Tab _tab;
 
-    public SettingsWindow(Config config, Destroyer destroyer, Errands errands, Figure figure, Game game, IDataManager data, ITextureProvider textures, System.Action save, Pedal pedal)
+    public SettingsWindow(Config config, Destroyer destroyer, Errands errands, Figure figure, Game game, IDataManager data, ITextureProvider textures, System.Action save, Pedal pedal, LayersTab layers)
         : base("Clothing Damage###ClothingDamage", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
         (_config, _destroyer, _game, _textures, _save) = (config, destroyer, game, textures, save);
@@ -39,17 +40,19 @@ public sealed partial class SettingsWindow : Window
         _jobs = data.GetExcelSheet<ClassJob>().Where(j => j.RowId > 0 && j.Abbreviation.ToString().Length > 0)
             .Select(j => (j.RowId, j.Abbreviation.ToString(), Destroyer.RoleOf(j))).OrderBy(j => j.Item3).ThenBy(j => j.Item2).ToList();
         (_sewing, _tears) = (new SewingTab(config, destroyer, errands, figure, save, pedal.Read), new TearTab(config, destroyer, figure, save));
+        _layers = layers;
         Size = new Vector2(820, 720);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(620, 480), MaximumSize = new Vector2(2000, 1800) };
     }
 
-    private enum Tab { Status, Tears, Sewing, Settings }
+    private enum Tab { Status, Tears, Sewing, Settings, Layers }
 
     public override void OnClose()
     {
         _sewing.Stop();
         _tears.Stop();
+        _layers.Stop();
     }
 
     public override void Draw()
@@ -62,13 +65,15 @@ public sealed partial class SettingsWindow : Window
             if (_tab is Tab.Sewing && !_config.Sewing)
                 _tab = Tab.Settings;
             if (_config.Sewing)
-                Choice("tabs", ref _tab, (Tab.Status, "Status"), (Tab.Tears, "Draw tears"), (Tab.Sewing, "Sewing"), (Tab.Settings, "Settings"));
+                Choice("tabs", ref _tab, (Tab.Status, "Status"), (Tab.Layers, "Layers"), (Tab.Tears, "Draw tears"), (Tab.Sewing, "Sewing"), (Tab.Settings, "Settings"));
             else
-                Choice("tabs", ref _tab, (Tab.Status, "Status"), (Tab.Tears, "Draw tears"), (Tab.Settings, "Settings"));
+                Choice("tabs", ref _tab, (Tab.Status, "Status"), (Tab.Layers, "Layers"), (Tab.Tears, "Draw tears"), (Tab.Settings, "Settings"));
             if (_tab is not Tab.Sewing)
                 _sewing.Stop();
             if (_tab is not Tab.Tears)
                 _tears.Stop();
+            if (_tab is not Tab.Layers)
+                _layers.Stop();
             ImGui.Dummy(new Vector2(0, U));
             // Each has its own identity, so that they don't share a scroll position.
             using var id = ImRaii.PushId((int)_tab);
@@ -79,6 +84,9 @@ public sealed partial class SettingsWindow : Window
                     return;
                 case Tab.Sewing:
                     _sewing.Draw();
+                    return;
+                case Tab.Layers:
+                    _layers.Draw();
                     return;
                 case Tab.Settings:
                     Settings();
@@ -125,6 +133,12 @@ public sealed partial class SettingsWindow : Window
             Bar(s.Destroyed ? 0 : s.Remaining, s.Destroyed ? "destroyed" : $"{s.Remaining:P0}", s.Remaining > 0.6f ? Good : s.Remaining > 0.4f ? Warn : Accent, MathF.Min(ImGui.GetContentRegionAvail().X - 130 * U, 340 * U));
             ImGui.SameLine();
             ImGui.TextColored(Dim, s.Rips.Count switch { 0 => "no rips", 1 => "1 rip", var n => $"{n} rips" });
+            if (_destroyer.Layers?.Depth(i) is (> 0 and var now, _) && _destroyer.Layers.Top(i) != null)
+            {
+                ImGui.SameLine();
+                ImGui.TextColored(Gold, $"layer {now}");
+                Tip("The gear itself is destroyed, and this is beneath it");
+            }
             if (MathF.Abs(strength - 1) < 0.005f)
                 continue;
             ImGui.SameLine();
