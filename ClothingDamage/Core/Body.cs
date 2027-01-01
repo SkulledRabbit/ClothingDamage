@@ -40,12 +40,12 @@ public sealed class Body
 
     /// <param name="body"> Skin meshes of the installed body. </param>
     /// <param name="cloth"> The uncut clothes. </param>
-    /// <param name="bareSkin"> Skin the outfit already showed. Matching body skin is used exactly as it is. </param>
+    /// <param name="bareSkin"> Skin the outfit already had. Body skin in the same place is always kept. </param>
     /// <param name="weightsAt"> Bone weights of the clothes at a triangle and point. </param>
     /// <param name="gap"> How far beneath the clothes it has to stay. </param>
     /// <param name="loose"> Nothing else joins at its edges, so they may move as well. </param>
     /// <param name="freeAt"> The same, for edges in certain places. </param>
-    /// <param name="firm"> Skin the outfit already showed never moves. </param>
+    /// <param name="firm"> Whether that counts, which it does not with a layer in between. </param>
     public Body(List<Mesh> body, float sign, Bvh cloth, Bvh? bareSkin, bool isTop, float reach,
         Func<int, Vector3, List<(string, float)>> weightsAt, float gap = 0.003f, bool loose = false,
         Func<Vector3, bool>? freeAt = null, bool firm = true)
@@ -103,23 +103,29 @@ public sealed class Body
             _near[b].Add(a);
         }
 
-        // Skin that was already bare, and every open edge where another model joins, never moves.
+        // Every open edge where another model joins never moves. Skin where the outfit has some as well is never left out, because
+        // the cloth on top can be see-through. It still goes beneath the cloth, or a fuller body would come through.
         _natural = new bool[n];
         _shown = new bool[n];
+        var meets = new bool[n];
         if (bareSkin != null)
             for (var i = 0; i < n; ++i)
                 if (bareSkin.Nearest(_rest[i], 0.027f) is { } h)
+                {
                     (_natural[i], _shown[i]) = (firm && h.Distance <= 0.012f, true);
-        var isFixed = (bool[])_natural.Clone();
+                    // Meets skin of the outfit, which lies beneath the cloth already, so nothing has to fade in.
+                    meets[i] = firm && h.Distance <= 0.002f;
+                }
+        var isFixed = new bool[n];
         foreach (var ((a, b), c) in uses)
             if (c == 1 && !loose)
             {
-                isFixed[a] |= freeAt?.Invoke(_rest[a]) != true;
-                isFixed[b] |= freeAt?.Invoke(_rest[b]) != true;
+                isFixed[a] |= meets[a] || freeAt?.Invoke(_rest[a]) != true;
+                isFixed[b] |= meets[b] || freeAt?.Invoke(_rest[b]) != true;
             }
         foreach (var (a, b) in seams)
             isFixed[a] = isFixed[b] = true;
-        var grid = new PointGrid(Enumerable.Range(0, n).Where(i => isFixed[i]).Select(i => _rest[i]), FadeIn);
+        var grid = new PointGrid(Enumerable.Range(0, n).Where(i => isFixed[i] && !meets[i]).Select(i => _rest[i]), FadeIn);
         var free = new float[n];
         for (var i = 0; i < n; ++i)
         {

@@ -57,7 +57,7 @@ Optional:
 
 You can also open it from the server info bar, next to the clock: turn on **Show my gear in the server info bar** in **Settings**, **On screen**. The entry shows all of your gear together, for example "Clothing 82%": the average of everything you're wearing, so losing one of four pieces leaves 75%. With **Clothing shows** it can be the most torn piece instead. Durability is always that of your lowest item. Point at it for a small figure and two numbers for each piece: how much of its clothing is left, and the item's durability. **Based on** decides which of them the entry, the bars and the colours are about, or that it's always the lower one. Pieces turn yellow, then orange and red, and blink once they're destroyed or broken. Gear that is hidden or not worn is see-through on the figure.
 
-The figure can also appear on screen by itself when your gear gets low. Turn on **Show the figure on screen when my gear gets low**, and set how low all of your gear together or any single piece has to be. Drag it where you want it, pull its corner to resize it, then turn on **Click through**. From then on the mouse goes right through it, and it only appears when it should. Hold Ctrl and click the figure to open the **Status** tab. You can choose other keys and another mouse button, or turn this off.
+The figure can also appear on screen by itself when your gear gets low. Turn on **Show the figure on screen when my gear gets low**, and set how low all of your gear together or any single piece has to be. Drag it where you want it, pull its corner to resize it, then turn on **Click through**. From then on the mouse goes right through it, and it only appears when it should. Hold Ctrl and point at the figure, and the mouse turns into a needle and thread: click a piece to see it in the **Sewing** tab with its first rip chosen. With sewing turned off, it opens the **Status** tab. You can choose other keys and another mouse button, or turn this off.
 
 Slots are `head`, `body`, `hands`, `legs` and `feet`. Up to 20 rips can be added at once.
 
@@ -411,7 +411,7 @@ On other systems, add `-p:DalamudLibPath=/path/to/dalamud/` with the slash at th
 | `Plugin.cs`, `SettingsWindow.cs`, `SettingsPages.cs`, `Config.cs` | Start-up, commands, settings |
 | `SewingTab.cs`, `TearTab.cs`, `Figure.cs`, `Style.cs` | The sewing and drawing tabs, the picture in them, the look of the window |
 | `Errands.cs`, `Core/Quests.cs` | Thread, and the quests that earn it |
-| `InfoBar.cs`, `OnScreen.cs`, `Core/Person.cs`, `Core/Doll.cs` | The entry in the server info bar, its panel, and the figure on screen |
+| `InfoBar.cs`, `OnScreen.cs`, `Needle.cs`, `Core/Person.cs`, `Core/Doll.cs` | The entry in the server info bar, its panel, and the figure on screen |
 | `Core/Size.cs` | How much a piece of gear covers |
 | `Pedal.cs` | The keys for sewing |
 | `RepairButton.cs` | The button next to the game's repair window |

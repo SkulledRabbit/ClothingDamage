@@ -18,17 +18,18 @@ public sealed partial class InfoBar : IDisposable
     private readonly IClientState _client;
     private readonly IPluginLog _log;
     private readonly Func<float> _scale;
-    private readonly Action _open, _status;
+    private readonly Action _open;
+    private readonly Action<int?> _piece;
     private readonly float?[] _item = new float?[5];
     private IDtrBarEntry? _entry;
     private DateTime _next;
     private string _text = "";
     private bool _failed;
 
-    public InfoBar(Config config, Destroyer destroyer, IDtrBar bar, IFramework framework, IClientState client, IPluginLog log, Func<float> scale, Action open, Action status)
+    public InfoBar(Config config, Destroyer destroyer, IDtrBar bar, IFramework framework, IClientState client, IPluginLog log, Func<float> scale, Action open, Action<int?> piece)
     {
         (_config, _destroyer, _bar, _framework, _client, _log) = (config, destroyer, bar, framework, client, log);
-        (_scale, _open, _status) = (scale, open, status);
+        (_scale, _open, _piece) = (scale, open, piece);
         framework.Update += Tick;
     }
 

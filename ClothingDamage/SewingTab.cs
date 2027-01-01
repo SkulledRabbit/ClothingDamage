@@ -122,7 +122,8 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
             var why = errands.WhyNotRemake();
             if (why != null)
                 Say(why, Warn);
-            for (var i = 0; i < 5; ++i)
+            // The one that is being looked at comes first.
+            foreach (var i in Enumerable.Range(0, 5).OrderBy(i => i != figure.Only))
             {
                 if (!Ruined(i))
                     continue;
@@ -224,6 +225,16 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
         }
         _game = new SewingGame(_slot, _rip, config.EasySewing, Random.Shared.Next());
         _result = "";
+    }
+
+    /// <summary> Look at one piece, or all of them, with its first rip chosen. A game that is still going stays. </summary>
+    public void Show(int? slot)
+    {
+        if (_game is { Finished: false } || _remake is { Finished: false })
+            return;
+        (_game, _remake, _rip, _result, _told) = (null, null, null, "", false);
+        figure.Only = slot;
+        ChooseNext();
     }
 
     /// <summary> Closing the window in the middle leaves the rip as it was. </summary>

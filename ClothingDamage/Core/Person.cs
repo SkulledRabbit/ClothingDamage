@@ -40,6 +40,30 @@ public static class Person
 
     public static readonly Shape[] Shapes = Build();
 
+    /// <summary> The gear slot at a point, or the closest one if it's between two, or null away from the figure. </summary>
+    public static int? SlotAt(Vector2 at, float reach = 24)
+    {
+        (float Distance, int? Slot) best = (reach, null);
+        foreach (var s in Shapes)
+        {
+            for (var i = 0; i < s.Triangles.Length; i += 3)
+            {
+                Vector2 a = s.Points[s.Triangles[i]], b = s.Points[s.Triangles[i + 1]], c = s.Points[s.Triangles[i + 2]];
+                if (Cross(b - a, at - a) >= 0 && Cross(c - b, at - b) >= 0 && Cross(a - c, at - c) >= 0)
+                    return s.Slot;
+            }
+            foreach (var (from, to) in s.Edges)
+                for (var i = from; i < to; ++i)
+                {
+                    Vector2 a = s.Points[i], along = s.Points[i + 1 == to ? from : i + 1] - a;
+                    var d = Vector2.Distance(at, a + along * Math.Clamp(Vector2.Dot(at - a, along) / MathF.Max(along.LengthSquared(), 1e-6f), 0, 1));
+                    if (d < best.Distance)
+                        best = (d, s.Slot);
+                }
+        }
+        return best.Slot;
+    }
+
     private static Shape[] Build()
     {
         var shapes = new List<Shape>();

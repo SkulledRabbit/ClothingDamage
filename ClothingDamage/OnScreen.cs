@@ -70,12 +70,22 @@ public sealed partial class InfoBar
                 // As large as fits, whatever the shape of the window.
                 var tall = MathF.Min(room.Y - 8 * U, (room.X - 8 * U) * Person.Size.Y / Person.Size.X);
                 var wide = tall * Person.Size.X / Person.Size.Y;
-                DrawFigure(ImGui.GetWindowDrawList(), at + (room - new Vector2(wide, tall)) / 2, tall, true);
-                if (holding && ImGui.IsWindowHovered())
+                var corner = at + (room - new Vector2(wide, tall)) / 2;
+                var choosing = holding && ImGui.IsWindowHovered();
+                var mouse = ImGui.GetMousePos();
+                var slot = choosing && _config.Sewing ? Person.SlotAt((mouse - corner) * (Person.Size.Y / tall)) : null;
+                DrawFigure(ImGui.GetWindowDrawList(), corner, tall, true, slot);
+                if (choosing)
                 {
-                    ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                    if (_config.Sewing)
+                    {
+                        ImGui.SetMouseCursor(ImGuiMouseCursor.None);
+                        Needle.Draw(ImGui.GetForegroundDrawList(), mouse, 62 * U, ImGui.GetTime());
+                    }
+                    else
+                        ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
                     if (ImGui.IsMouseClicked((ImGuiMouseButton)Math.Clamp(_config.OnScreenButton, 0, 2)))
-                        _status();
+                        _piece(slot);
                 }
                 else if (!locked && ImGui.IsWindowHovered())
                 {
@@ -94,7 +104,7 @@ public sealed partial class InfoBar
         }
     }
 
-    private void DrawFigure(ImDrawListPtr draw, Vector2 at, float tall, bool shadow = false)
+    private void DrawFigure(ImDrawListPtr draw, Vector2 at, float tall, bool shadow = false, int? chosen = null)
     {
         var blink = 0.5f + 0.5f * MathF.Sin((float)(ImGui.GetTime() % 1000) * 4);
         var scale = tall / Person.Size.Y;
@@ -102,6 +112,9 @@ public sealed partial class InfoBar
         {
             // Gear that is hidden or not there is see-through.
             var color = shape.Slot is 0 && Hidden(0) ? Doll.Empty : Doll.Color(Value(shape.Slot, _config.BarShows, true), blink);
+            // The piece the mouse is on stands out.
+            if (chosen is { } c)
+                color = shape.Slot == c ? Vector4.Lerp(color, Vector4.One, 0.35f) with { W = 1 } : color with { W = color.W * 0.45f };
             // Keeps it readable in front of bright scenery.
             if (shadow)
                 DrawShape(draw, shape, at + new Vector2(1.5f * U), scale, new Vector4(0, 0, 0, 0.55f * color.W));

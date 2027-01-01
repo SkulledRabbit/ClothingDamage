@@ -1,7 +1,8 @@
 # Changelog
 
-## 0.11.8.0
-- **Open the window from the figure on screen.** Hold Ctrl and click the figure to open the **Status** tab, even with **Click through** on. Choose the keys and the mouse button in **Settings**, **On screen**, or turn it off.
+## 0.11.9.0
+- **Open the window from the figure on screen.** Hold Ctrl and the mouse turns into a needle and thread. Click a piece to see it in the **Sewing** tab with its first rip chosen, or to open the **Status** tab if sewing is off. Works even with **Click through** on. Choose the keys and the mouse button in **Settings**, **On screen**, or turn it off.
+- Fixed: on outfits that show some skin of their own, such as at the neckline, a fuller body could come through the cloth around it after any rip.
 
 ## 0.11.7.0
 - **Seconds between updates** for sync plugins is now 30 at first, and can be set from 10 to 180. If you still had the old 3 seconds, it changes to 30. Turn sharing off to see rips right away.

@@ -46,10 +46,12 @@ public sealed partial class SettingsWindow : Window
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(620, 480), MaximumSize = new Vector2(2000, 1800) };
     }
 
-    /// <summary> Open the window on its first tab, or bring it there. </summary>
-    public void OpenStatus()
+    /// <summary> Open the window where something can be done about a piece: the sewing tab, or the first one without sewing. </summary>
+    public void OpenPiece(int? slot)
     {
-        (IsOpen, _tab) = (true, Tab.Status);
+        (IsOpen, _tab) = (true, _config.Sewing ? Tab.Sewing : Tab.Status);
+        if (_config.Sewing)
+            _sewing.Show(slot);
         BringToFront();
     }
 

@@ -156,10 +156,11 @@ public sealed partial class Garment
         {
             // The body only fills in what is missing.
             var there = Surface(painted, _sign);
-            FitTo(skin, there);
+            FitTo(skin, painted, _sign);
             own = there;
-            foreach (var m in skin.Concat(elsewhere))
-                m.Filter(x => Enumerable.Range(0, 3).Any(k => !Over(there, m.Position(m.Tris[3 * x + k]), 0.026f)));
+            var ends = OpenEdges(skin);
+            _madeHere = p => !ends.Contains(Weld.Key(p));
+            Instead(skin.Concat(elsewhere), there, new Cover(there));
             skin.RemoveAll(m => m.TriCount == 0);
             elsewhere.RemoveAll(m => m.TriCount == 0);
         }
@@ -231,7 +232,7 @@ public sealed partial class Garment
         if (brought.Count > 0)
         {
             var there = Surface(brought, sign);
-            FitTo(skin, there);
+            FitTo(skin, brought, sign);
             joined = OpenEdges(skin);
             foreach (var m in skin.Concat(_keptSkin))
                 m.Filter(x => Enumerable.Range(0, 3).Any(k => !Over(there, m.Position(m.Tris[3 * x + k]), 0.026f)));
@@ -254,7 +255,8 @@ public sealed partial class Garment
         }
         skin.RemoveAll(m => m.TriCount == 0);
         _keptSkin.RemoveAll(m => m.TriCount == 0);
-        _madeHere = p => !joined.Contains(Weld.Key(p));
+        var earlier = _madeHere;
+        _madeHere = p => !joined.Contains(Weld.Key(p)) || earlier?.Invoke(p) == true;
         // What is left near its edges is fitted beneath it. Edges made just now may move too, nothing joins there.
         var fitted = new Body(skin, sign, surface, null, false, _settings.FitReach, (tri, at) => ClothWeights(owner[tri], at), 0.003f, false, _madeHere).Build(surface, 0);
         return ([..fitted, ..brought], cloth);
@@ -292,9 +294,25 @@ public sealed partial class Garment
         return n.StartsWith("mt_c") && n.Length > 8 ? n[8..] : n;
     }
 
-    /// <summary> Let the body meet skin that stays: it takes on that shape where both are, and goes back to its own further away. </summary>
-    private static void FitTo(List<Mesh> skin, Bvh there)
+    /// <summary> Leave out skin where other skin takes its place, even if it's a lot fuller there. </summary>
+    private static void Instead(IEnumerable<Mesh> skin, Bvh there, Cover cover)
     {
+        foreach (var m in skin)
+            m.Filter(x => Enumerable.Range(0, 3).Any(k => m.Tris[3 * x + k] is var v && !Over(there, m.Position(v), 0.026f) && !cover.Hides(m.Position(v), m.Normal(v))));
+    }
+
+    /// <summary> Let the body meet skin that stays: it takes on that shape where both are, and goes back to its own further away. </summary>
+    private static void FitTo(List<Mesh> skin, List<Mesh> stays, float sign)
+    {
+        List<Vector3> p = [];
+        List<int> t0 = [];
+        List<(Mesh Mesh, int Triangle)> owner = [];
+        foreach (var m in stays)
+        {
+            new ClothCutter(m, sign).Collect(p, t0);
+            owner.AddRange(Enumerable.Range(0, m.TriCount).Select(x => (m, x)));
+        }
+        var there = new Bvh(p, t0);
         Dictionary<(int, int, int), int> index = [];
         List<Vector3> at = [], normal = [];
         List<HashSet<int>> near = [];
@@ -320,23 +338,34 @@ public sealed partial class Garment
                 }
         var off = new Vector3[at.Count];
         var set = new bool[at.Count];
+        var like = new float[at.Count];
         Parallel.For(0, at.Count, i =>
         {
             // A hair below, so that the two don't flicker.
             if (Over(there, at[i]) && there.Nearest(at[i], 0.025f) is { } h && Vector3.Dot(h.Normal, normal[i]) > 0.2f)
                 (off[i], set[i]) = (h.Point - h.Normal * 3e-4f - at[i], true);
+            like[i] = set[i] ? 1 : 0;
         });
         for (var round = 0; round < 24; ++round)
         {
             var from = (Vector3[])off.Clone();
+            var was = (float[])like.Clone();
             for (var i = 0; i < off.Length; ++i)
                 if (!set[i] && near[i].Count > 0)
+                {
                     off[i] = near[i].Aggregate(Vector3.Zero, (s, j) => s + from[j]) / near[i].Count * 0.94f;
+                    like[i] = near[i].Sum(j => was[j]) / near[i].Count * 0.94f;
+                }
         }
         foreach (var (m, map) in skin.Zip(maps))
             for (var v = 0; v < m.Count; ++v)
+            {
                 if (off[map[v]].LengthSquared() > 1e-10f)
                     m.SetPosition(v, m.Position(v) + off[map[v]]);
+                // It has to move the same way as well, or the bust setting would pull the two apart.
+                if (like[map[v]] > 0.02f && there.Nearest(at[map[v]] + off[map[v]], 0.1f) is { } h)
+                    Body.BlendWeights(m, v, ClothWeights(owner[h.Triangle], h.Point), like[map[v]]);
+            }
     }
 
     private void TuckIn(OverGear over, List<Mesh> skin, float skinSign)
