@@ -30,7 +30,16 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
     {
         /// <summary> Materials of worn gear that draw skin under a name of their own. Reads files the first time. </summary>
         public Lazy<IReadOnlySet<string>> Skins { get; init; } = new(() => new HashSet<string>());
+        /// <summary> Where the game looks for the materials of this gear, if something worn told. </summary>
+        public string? Materials { get; init; }
+        /// <summary> The layer beneath, if there is one that isn't small clothes. </summary>
+        public Under? Under { get; init; }
     }
+
+    /// <summary> The files of a layer that isn't worn yet. </summary>
+    /// <param name="Hidden"> Parts of the model that this version of the item doesn't have. </param>
+    /// <param name="Materials"> Its materials: their names in the model, the path the game will ask for once they're part of the gear, and the file. </param>
+    public sealed record Under(string Path, ushort Race, HashSet<string> Hidden, List<(string Name, string Asked, string File)> Materials);
 
     /// <summary> Some outfits come with a body whose material belongs to the outfit. Safe on any thread. </summary>
     private HashSet<string> SkinMaterials(IEnumerable<(string Name, string Path)> materials)
@@ -180,6 +189,8 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
                     pi.GetIpcSubscriber<string, string>("Penumbra.ResolvePlayerPath").InvokeFunc("chara/xls/boneDeformer/human.pbd"), BoneParents(player.Address))
                 {
                     Skins = new Lazy<IReadOnlySet<string>>(() => SkinMaterials(materials)),
+                    Materials = paths.Values.SelectMany(g => g).Select(g => g.Replace('\\', '/')).Where(g => g.StartsWith($"chara/equipment/e{m.Groups[1].Value}/material/v", StringComparison.OrdinalIgnoreCase))
+                        .Select(g => g[..g.LastIndexOf('/')]).GroupBy(g => g, StringComparer.OrdinalIgnoreCase).MaxBy(g => g.Count())?.Key,
                 };
             }
         throw new InvalidOperationException("No model found in this slot.");
@@ -310,18 +321,68 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
         }
     }
 
-    private readonly Dictionary<ushort, ushort> _ownBody = [];
+    private string Resolve(string game) => pi.GetIpcSubscriber<string, string>("Penumbra.ResolvePlayerPath").InvokeFunc(game) is { Length: > 0 } r ? r : game;
+
+    private bool Exists(string path) => Path.IsPathRooted(path) ? File.Exists(path) : data.FileExists(path);
+
+    /// <summary> Put a layer beneath some gear. Its mods have to be on already. </summary>
+    /// <param name="look"> What the layer looks like to the game, with 0 for small clothes, or null for the body as it was. </param>
+    public Source Beneath(Source source, int slot, uint? look)
+    {
+        if (objects.LocalPlayer is not { } player)
+            return source;
+        var wearer = source.Race.Wearer;
+        if (look is null or 0)
+            // Other mods can be on now.
+            return source with { Under = null, Bodies = BodySlots(player.Address, slot).Select(s => BodyFile(wearer, s)).OfType<BareModel>().ToList() };
+
+        int set = (int)(look.Value & 0xFFFF), variant = (int)(look.Value >> 16);
+        var folder = $"chara/equipment/e{set:D4}";
+        BareModel? model = null;
+        for (var race = wearer; model == null; race = Fallback(race))
+        {
+            var actual = Resolve($"{folder}/model/c{race:D4}e{set:D4}_{Suffix[slot]}.mdl");
+            if (Path.IsPathRooted(actual) && File.Exists(actual) || (race == 0101 || HasOwnModel(race, slot, (ushort)set)) && data.FileExists(actual))
+                model = new BareModel(actual, race);
+            else if (race == 0101)
+                throw new FileNotFoundException($"No model found for the layer e{set:D4}");
+        }
+        (int Material, int Parts) Version(int s, int v)
+            => Resolve($"chara/equipment/e{s:D4}/e{s:D4}.imc") is var imc && Exists(imc) ? UnderGear.Version(Load(imc), slot, v) : (1, 0x3FF);
+        var version = Version(set, variant);
+        var into = source.Materials;
+        if (into == null)
+        {
+            var mine = Equipped(player.Address, slot);
+            into = $"chara/equipment/e{mine & 0xFFFF:D4}/material/v{Version((int)(mine & 0xFFFF), (int)(mine >> 16)).Material:D4}";
+        }
+        List<(string, string, string)> materials = [];
+        foreach (var name in Mdl.Read(Load(model.Path)).Meshes.Where(m => !Garment.IsSkin(m)).Select(m => m.Material).Where(n => n.StartsWith('/')).Distinct())
+        {
+            var file = new[] { version.Material, 1 }.Select(v => Resolve($"{folder}/material/v{v:D4}{name}")).FirstOrDefault(Exists);
+            if (file != null)
+                materials.Add((name, $"{into}{Path.ChangeExtension(name, null)}{UnderGear.Mark}", file));
+            else
+                log.Information($"The layer e{set:D4} has no material {name}");
+        }
+        return source with { Under = new Under(model.Path, model.Race, UnderGear.Missing(slot, version.Parts), materials) };
+    }
+
+    private readonly Dictionary<(ushort, ushort), ushort> _ownModels = [];
 
     /// <summary> Whether the game has a bare body of this race's own for a slot. </summary>
-    private bool HasOwnBody(ushort race, int slot)
+    private bool HasOwnBody(ushort race, int slot) => HasOwnModel(race, slot, 0);
+
+    private bool HasOwnModel(ushort race, int slot, ushort set)
     {
-        if (!_ownBody.TryGetValue(race, out var bits))
+        if (!_ownModels.TryGetValue((race, set), out var bits))
         {
             var f = data.GetFile($"chara/xls/charadb/equipmentdeformerparameter/c{race:D4}.eqdp")?.Data;
             // Two bytes of name, block size, block count, one offset for each block, then two bytes for each set. Bare skin is set 0.
-            if (f is { Length: > 8 } && BitConverter.ToUInt16(f, 4) is var blocks and > 0 && BitConverter.ToUInt16(f, 6) is var first and not ushort.MaxValue)
-                bits = BitConverter.ToUInt16(f, 6 + 2 * blocks + 2 * first);
-            _ownBody[race] = bits;
+            if (f is { Length: > 8 } && BitConverter.ToUInt16(f, 4) is var blocks and > 0 && BitConverter.ToUInt16(f, 2) is var size and > 0 && set / size < blocks
+                && BitConverter.ToUInt16(f, 6 + 2 * (set / size)) is var first and not ushort.MaxValue && 6 + 2 * blocks + 2 * (first + set % size) is var at && at + 2 <= f.Length)
+                bits = BitConverter.ToUInt16(f, at);
+            _ownModels[(race, set)] = bits;
         }
         return (bits >> (2 * slot + 1) & 1) != 0;
     }

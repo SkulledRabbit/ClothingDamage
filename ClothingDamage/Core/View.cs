@@ -32,6 +32,8 @@ public sealed class Piece
     public required Vector3[] At, Own, Normal, OwnNormal;
     public required int[] Tris;
     public required bool[] Skin;
+    /// <summary> Belongs to the layer beneath. Like skin, it isn't what gets torn. </summary>
+    public bool[] Layer = [];
     /// <summary> Makes parts with different materials look a little different. </summary>
     public required float[] Tone;
     /// <summary> Distance from the edge of the nearest rip, and which one that is, for each point. </summary>
@@ -47,7 +49,7 @@ public sealed class Piece
     {
         List<Vector3> at = [], own = [], normal = [], ownNormal = [];
         List<int> tris = [];
-        List<bool> skin = [];
+        List<bool> skin = [], layer = [];
         List<float> tone = [];
         var tones = new Dictionary<string, float>();
         foreach (var m in Mdl.Read(model).Meshes)
@@ -57,7 +59,8 @@ public sealed class Piece
             var map = new int[m.Count];
             Array.Fill(map, -1);
             var first = own.Count;
-            var isSkin = Garment.IsSkin(m, skins);
+            var beneath = m.Material.EndsWith(UnderGear.Mark, StringComparison.OrdinalIgnoreCase);
+            var isSkin = beneath || Garment.IsSkin(m, skins);
             if (!tones.TryGetValue(m.Material, out var shade))
                 tones[m.Material] = shade = 1 - 0.13f * (tones.Count % 4);
             List<int> used = [];
@@ -78,6 +81,7 @@ public sealed class Piece
                     tris.Add(map[v]);
                 }
                 skin.Add(isSkin);
+                layer.Add(beneath);
                 tone.Add(shade);
             }
             fit?.Apply(m);
@@ -124,7 +128,7 @@ public sealed class Piece
         }).ToArray();
         return new Piece
         {
-            Slot = slot, At = [..at], Own = [..own], Normal = [..normal], OwnNormal = [..ownNormal], Tris = [..tris], Skin = [..skin], Tone = [..tone],
+            Slot = slot, At = [..at], Own = [..own], Normal = [..normal], OwnNormal = [..ownNormal], Tris = [..tris], Skin = [..skin], Layer = [..layer], Tone = [..tone],
             Edge = edge, Nearest = nearest, Bulge = bulge, Rips = rips, Marks = marks,
         };
     }
@@ -261,7 +265,7 @@ public sealed class Frame
             n = -n;
         var facing = MathF.Max(0, Vector3.Dot(n, near));
         var light = 0.24f + 0.62f * MathF.Max(0, Vector3.Dot(n, key)) + 0.22f * MathF.Max(0, Vector3.Dot(n, fill));
-        var color = (p.Skin[t] ? Flesh : Tints[p.Slot] * p.Tone[t]) * (light * (back ? 0.55f : 1));
+        var color = (p.Skin[t] ? p.Layer.Length > t && p.Layer[t] ? Vector3.Lerp(Tints[p.Slot], new Vector3(0.93f, 0.9f, 0.8f), 0.6f) : Flesh : Tints[p.Slot] * p.Tone[t]) * (light * (back ? 0.55f : 1));
         color += new Vector3(0.10f, 0.11f, 0.14f) * MathF.Pow(1 - facing, 3);
         // A dark line wherever something lies clearly in front of something else.
         var z = _depth[pixel];

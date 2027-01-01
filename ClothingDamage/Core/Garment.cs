@@ -24,7 +24,9 @@ public sealed partial class Garment
     private readonly List<Mesh> _cloth, _keptSkin;
     // Skin of the outfit that the installed body stands in for.
     private readonly List<Mesh> _replaced = [];
-    private readonly Body? _body;
+    private readonly Body? _body, _layer;
+    // The layer beneath as it is without the gear on top.
+    private readonly List<Mesh> _shell = [];
     private readonly List<Joint> _joints;
     private readonly float _sign, _bodySign;
     private readonly TearSettings _settings;
@@ -75,7 +77,8 @@ public sealed partial class Garment
     /// <param name="over"> Torn gloves or boots worn over this piece. </param>
     /// <param name="skins"> Materials of this outfit that draw skin under a name of their own. </param>
     /// <param name="limbsElsewhere"> For those gloves or boots: the piece beneath them shows the limb, so they must not. </param>
-    public Garment(byte[] gear, IEnumerable<BodySource> bodies, bool isTop, TearSettings settings, OverGear? over = null, bool limbsElsewhere = false, IReadOnlySet<string>? skins = null)
+    /// <param name="under"> A layer between the gear and the body. </param>
+    public Garment(byte[] gear, IEnumerable<BodySource> bodies, bool isTop, TearSettings settings, OverGear? over = null, bool limbsElsewhere = false, IReadOnlySet<string>? skins = null, UnderGear? under = null)
     {
         _settings = settings;
         _gear = Mdl.Read(gear);
@@ -160,7 +163,7 @@ public sealed partial class Garment
         }
         _keptSkin = [..painted, ..ownSkin];
         _joints = Joint.Find(skin);
-        if (skin.Count == 0 || !HasCloth)
+        if (skin.Count == 0 && under == null || !HasCloth)
             return;
 
         _bodySign = sign;
@@ -179,8 +182,76 @@ public sealed partial class Garment
                 _replaced.Add(whole);
         }
         _keptSkin = [..painted, ..ownSkin.Where(m => m.TriCount > 0)];
-        _body = new Body(skin, sign, _left, own, isTop, settings.FitReach, (tri, at) => ClothWeights(owner[tri], at));
+        List<Mesh> between = [];
+        if (under != null)
+            (skin, between) = PutBetween(under, skin, sign, own, isTop);
+        // With something in between, the skin needs a little more room, and the layer a little less.
+        _body = new Body(skin, sign, _left, own, isTop, settings.FitReach, (tri, at) => ClothWeights(owner[tri], at), between.Count > 0 ? 0.0055f : 0.003f);
+        if (between.Count == 0)
+            return;
+        _layer = new Body(between, sign, _left, null, false, settings.FitReach, (tri, at) => ClothWeights(owner[tri], at), 0.0025f, true);
+        _shell = [..skin.Concat(between).Select(m => m.Clone())];
     }
+
+    /// <summary>
+    /// Put a layer on the body. Only what the gear covers is used: everywhere else the outfit looks as it always did, and the layer
+    /// shows as a whole once the gear is gone.
+    /// </summary>
+    private (List<Mesh> Skin, List<Mesh> Cloth) PutBetween(UnderGear under, List<Mesh> skin, float sign, Bvh? own, bool isTop)
+    {
+        var (cloth, brought) = under.Read();
+        // Strict, so that nothing peeks out below a hem.
+        bool Beneath(Vector3 p, Vector3 n) => _left.Nearest(p, 0.04f) is { } h && (h.Distance < 0.001f || MathF.Abs(Vector3.Dot(p - h.Point, h.Normal)) >= 0.98f * h.Distance) || n.LengthSquared() > 0.5f && _left.Cast(p + n * 1e-4f, n, 0.5f) != null;
+        void OnlyBeneath(List<Mesh> meshes)
+        {
+            foreach (var m in meshes)
+                m.Filter(x => Enumerable.Range(0, 3).All(k => m.Tris[3 * x + k] is var v && Beneath(m.Position(v), m.Normal(v))));
+            meshes.RemoveAll(m => m.TriCount == 0);
+        }
+        OnlyBeneath(cloth);
+        // The game has room for only so many materials. The smallest parts are left out first.
+        var taken = _gear.Meshes.Concat(skin).Select(m => m.Material).ToHashSet();
+        foreach (var g in cloth.GroupBy(m => m.Material).OrderByDescending(g => g.Sum(m => m.TriCount)).ToList())
+            if (taken.Count < UnderGear.MostMaterials)
+                taken.Add(g.Key);
+            else
+                cloth.RemoveAll(m => m.Material == g.Key);
+        if (cloth.Count == 0)
+            return (skin, []);
+
+        // Skin it brings fits it best, as long as it's the same body.
+        var kinds = skin.Concat(_keptSkin).Select(m => Kind(m.Material)).ToHashSet();
+        brought.RemoveAll(m => !kinds.Contains(Kind(m.Material)));
+        OnlyBeneath(brought);
+        skin = skin.Select(m => m.Clone()).ToList();
+        if (brought.Count > 0)
+        {
+            var there = Surface(brought, sign);
+            FitTo(skin, there);
+            foreach (var m in skin)
+                m.Filter(x => Enumerable.Range(0, 3).Any(k => !Over(there, m.Position(m.Tris[3 * x + k]), 0.026f)));
+            skin.RemoveAll(m => m.TriCount == 0);
+            skin.AddRange(brought);
+        }
+        // Fit the skin beneath the layer, and leave out what nobody sees.
+        List<Vector3> p = [];
+        List<int> t = [];
+        List<(Mesh Mesh, int Triangle)> owner = [];
+        foreach (var m in cloth)
+        {
+            new ClothCutter(m, sign).Collect(p, t);
+            owner.AddRange(Enumerable.Range(0, m.TriCount).Select(x => (m, x)));
+        }
+        var surface = new Bvh(p, t);
+        var fitted = new Body(skin, sign, surface, own, isTop, _settings.FitReach, (tri, at) => ClothWeights(owner[tri], at)).Build(surface, 0);
+        foreach (var m in _keptSkin)
+            m.Filter(x => Enumerable.Range(0, 3).Any(k => !Over(surface, m.Position(m.Tris[3 * x + k]), 0.02f)));
+        _keptSkin.RemoveAll(m => m.TriCount == 0);
+        return (fitted, cloth);
+    }
+
+    /// <summary> The layer beneath and nothing else, for the moment between losing the gear and putting the layer on. </summary>
+    public byte[]? Shell() => _shell.Count == 0 ? null : Like([.._shell.Select(m => m.Clone()), .._keptSkin]);
 
     /// <summary>
     /// Whether this skin lies above or below a point, not merely beside it. Where one body model ends a little earlier than the
@@ -589,15 +660,19 @@ public sealed partial class Garment
             }
         }
         skin.AddRange(_joints.Select(j => j.Build(_left)).Where(m => m != null)!);
-        return new Mdl
+        skin.AddRange(_layer?.Build(_left, _settings.Release) ?? []);
+        return Like([..skin, .._keptSkin, ..result.Where(m => m.TriCount > 0)]);
+    }
+
+    private byte[] Like(List<Mesh> meshes)
+        => new Mdl
         {
             Radius = _gear.Radius, ModelClip = _gear.ModelClip, ShadowClip = _gear.ShadowClip, Flags1 = _gear.Flags1, Flags2 = _gear.Flags2,
             Flags3 = _gear.Flags3, BgMat = _gear.BgMat, BgCrest = _gear.BgCrest, Culling = _gear.Culling, Unknown8 = _gear.Unknown8,
             Unknown9 = _gear.Unknown9, IndexStreaming = _gear.IndexStreaming, EdgeGeometry = _gear.EdgeGeometry, ModelRange = _gear.ModelRange,
             TextureRange = _gear.TextureRange, ElementIds = _gear.ElementIds, Bones = _gear.Bones,
-            Meshes = [..skin, .._keptSkin, ..result.Where(m => m.TriCount > 0)],
+            Meshes = meshes,
         }.Write();
-    }
 
     /// <summary> A valid model that shows nothing, for pieces with no bare body beneath them. </summary>
     public byte[] Nothing()

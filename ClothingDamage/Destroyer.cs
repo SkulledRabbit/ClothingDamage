@@ -31,6 +31,9 @@ public sealed class Destroyer : IDisposable
         public float? Covered;
         // Its rips are from the last time the game ran, so the torn model has to be made again.
         public bool Restore;
+        // The layer that shows through the holes, and the files it needs: what the game asks for, and what it gets.
+        public string Beneath = "";
+        public Dictionary<string, string>? Files;
         public int Tries;
         // The item it belongs to and how durable that was, also above 100%. This is how a repair is noticed while it isn't worn.
         public uint Item;
@@ -651,7 +654,12 @@ public sealed class Destroyer : IDisposable
                 rules.Add((set, i, EquipParameters.ShowLimbs(i, _game.Rules(set))));
         }
         if (torn.Count > 0)
-            _game.Apply(torn.GroupBy(i => Slots[i].Source!.GamePath).ToDictionary(g => g.Key, g => Slots[g.First()].File!), rules);
+        {
+            var files = torn.GroupBy(i => Slots[i].Source!.GamePath).ToDictionary(g => g.Key, g => Slots[g.First()].File!);
+            foreach (var (asked, file) in torn.SelectMany(i => Slots[i].Files ?? []))
+                files[asked] = file;
+            _game.Apply(files, rules);
+        }
         else
             _game.Remove();
         // When gear stops hiding other parts, those have to be loaded again as well.
@@ -777,7 +785,7 @@ public sealed class Destroyer : IDisposable
         return all.Count == 0 ? -1 : all[^1].Slot;
     }
 
-    private sealed record Work(int Index, Slot Slot, string File)
+    private sealed record Work(int Index, Slot Slot, string File, string? Mods = null)
     {
         public readonly List<RipStyle?> Add = [];
         public readonly List<Rip> Own = [], Close = [];
@@ -794,7 +802,7 @@ public sealed class Destroyer : IDisposable
     {
         Dictionary<int, Work> plan = [];
         var mods = _config.Share ? _game.ModFolder : null;
-        Work For(int i) => plan.TryGetValue(i, out var w) ? w : plan[i] = new Work(i, Slots[i], Store.NewFile(Game.SlotNames[i], mods));
+        Work For(int i) => plan.TryGetValue(i, out var w) ? w : plan[i] = new Work(i, Slots[i], Store.NewFile(Game.SlotNames[i], mods), mods);
 
         var profile = Profile.Clone();
         _byHand = false;
@@ -856,6 +864,25 @@ public sealed class Destroyer : IDisposable
                     For(i).Target = want;
             }
         _heal = 0;
+        // What shows through the holes is the next layer, with its mods.
+        foreach (var i in plan.Keys)
+        {
+            var (s, next) = (Slots[i], Layers?.Beneath(i));
+            if (s.Source == null || s.Beneath == (next?.Id ?? ""))
+                continue;
+            (s.Beneath, s.Garment, s.Files) = (next?.Id ?? "", null, null);
+            try
+            {
+                Layers?.Ready(i);
+                s.Source = _game.Beneath(s.Source, i, next?.Look);
+            }
+            catch (Exception e)
+            {
+                // Then it's the body as always.
+                _log.Warning(e, $"{Game.SlotNames[i]}: the layer beneath can't be shown through the holes");
+                LastError = $"{Game.SlotNames[i]}: the layer beneath can't be shown through the holes. {e.Message}";
+            }
+        }
         // Look at the pieces beneath gloves and boots here, because it can't be done in the background.
         var pairs = Partners.Where(p => (plan.ContainsKey(p.Under) || plan.ContainsKey(p.Over) || OutOfStep(p, player)) && Slots[p.Under].Equipped != 0)
             .Select(p => (p.Under, p.Over, Possible: Slots[p.Over].Source != null && !_apart.Contains((Slots[p.Under].Equipped, Slots[p.Over].Equipped)) && HidesLimbs(p.Over) && Slots[p.Under].HasLimbs != false && Usable(player, p.Under))).ToList();
@@ -896,7 +923,7 @@ public sealed class Destroyer : IDisposable
                     if (State(i).With == (together ? slots[partner].Equipped : 0))
                         continue;
                     // Same rips, fitted anew.
-                    var again = new Work(i, slots[i], Store.NewFile(Game.SlotNames[i], mods)) { Partner = together ? slots[partner] : null, Before = results.GetValueOrDefault(i) };
+                    var again = new Work(i, slots[i], Store.NewFile(Game.SlotNames[i], mods), mods) { Partner = together ? slots[partner] : null, Before = results.GetValueOrDefault(i) };
                     results[i] = Do(again);
                 }
             }
@@ -909,7 +936,7 @@ public sealed class Destroyer : IDisposable
         }, _stop.Token);
     }
 
-    private sealed record Result(int Index, Slot Slot, Garment? Garment, List<Rip> Rips, string? File, bool Destroyed, float Remaining, long Ms, string? Problem, uint TuckedWith = 0);
+    private sealed record Result(int Index, Slot Slot, Garment? Garment, List<Rip> Rips, string? File, bool Destroyed, float Remaining, long Ms, string? Problem, uint TuckedWith = 0, Dictionary<string, string>? Files = null);
 
     private bool HasLimbs(Slot slot)
     {
@@ -931,7 +958,7 @@ public sealed class Destroyer : IDisposable
     private Result Tear(Work work, Profile profile, RipMix mix, float destroyedAt, float release, bool loose, Random rng)
     {
         var watch = Stopwatch.StartNew();
-        var (index, slot, file) = work;
+        var (index, slot, file, _) = work;
         var rips = (work.Before?.Rips ?? slot.Rips).ToList();
         var with = work.Partner?.Equipped ?? 0;
         try
@@ -943,9 +970,23 @@ public sealed class Destroyer : IDisposable
                     .Concat(slot.Source.Hidden.Select(h => new BodySource(_game.Load(h.Model.Path), h.Attributes, _game.ReshapeFor(slot.Source, h.Model)))).ToList();
                 garment = new Garment(_game.Load(slot.Source.ActualPath), bodies, index == 1, new TearSettings { Release = release },
                     index is 1 or 3 && work.Partner?.Source is { } over ? new OverGear(_game.Load(over.ActualPath), _game.ReshapeFor(slot.Source, over.Race.Gear), over.Skins.Value) : null,
-                    index is 2 or 4 && with != 0, slot.Source.Skins.Value);
+                    index is 2 or 4 && with != 0, slot.Source.Skins.Value,
+                    slot.Source.Under is { } inner ? new UnderGear(_game.Load(inner.Path), _game.ReshapeFor(slot.Source, inner.Race), inner.Hidden,
+                        inner.Materials.ToDictionary(m => m.Name, m => m.Asked[m.Asked.LastIndexOf('/')..])) : null);
                 if (!garment.HasCloth)
                     return new Result(index, slot, null, rips, null, false, 1, watch.ElapsedMilliseconds, "This piece has no clothing to tear.");
+            }
+
+            var files = slot.Files;
+            if (files == null && slot.Source!.Under is { } layer)
+            {
+                files = [];
+                foreach (var (_, asked, from) in layer.Materials)
+                {
+                    var to = Store.NewFile(Game.SlotNames[index], work.Mods, "mtrl");
+                    File.WriteAllBytes(to, UnderGear.Undyed(_game.Load(from)));
+                    files[asked] = to;
+                }
             }
 
             garment.DropLoose = loose;
@@ -1000,12 +1041,13 @@ public sealed class Destroyer : IDisposable
             }
 
             if (rips.Count == 0 && (with == 0 || index is 2 or 4))
-                return new Result(index, slot, garment, rips, null, false, 1, watch.ElapsedMilliseconds, null, with);
+                return new Result(index, slot, garment, rips, null, false, 1, watch.ElapsedMilliseconds, null, with, files);
             var model = gone ? null : garment.Model();
             gone |= model == null;
+            model ??= garment.Shell();
             model ??= slot.Source!.Bodies.Count > 0 ? Bare(slot.Source) : garment.Nothing();
             File.WriteAllBytes(file, model);
-            return new Result(index, slot, garment, rips, file, gone, gone ? 0 : garment.Remaining, watch.ElapsedMilliseconds, null, with);
+            return new Result(index, slot, garment, rips, file, gone, gone ? 0 : garment.Remaining, watch.ElapsedMilliseconds, null, with, files);
         }
         catch (Exception e)
         {
@@ -1027,6 +1069,7 @@ public sealed class Destroyer : IDisposable
             (r.Slot.Garment, r.Slot.Rips, r.Slot.File, r.Slot.Destroyed, r.Slot.Remaining, r.Slot.BuildMs, r.Slot.Problem, r.Slot.TuckedWith)
                 = (r.Garment, r.Rips, r.File, r.Destroyed, r.Remaining, r.Ms, r.Problem, r.TuckedWith);
             r.Slot.Restore = false;
+            r.Slot.Files = r.Files ?? r.Slot.Files;
             if (r.Problem != null)
                 LastError = $"{Game.SlotNames[r.Index]}: {r.Problem}";
             if (r.File != old)
@@ -1101,7 +1144,7 @@ public sealed class Destroyer : IDisposable
 
     private void CleanUp()
     {
-        var used = Slots.Concat(_wardrobe.Values).Select(s => s.File).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var used = Slots.Concat(_wardrobe.Values).SelectMany(s => (s.Files?.Values ?? Enumerable.Empty<string>()).Append(s.File)).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
         Store.CleanUp(used);
     }
 
@@ -1148,6 +1191,13 @@ public sealed class Destroyer : IDisposable
         if (Reset(slot))
             Publish();
         Changed?.Invoke(slot);
+    }
+
+    /// <summary> Make a torn piece again, because the layer that shows through its holes has changed. </summary>
+    public void Refit(int slot)
+    {
+        if (Slots[slot] is { Rips.Count: > 0 } s)
+            s.Restore = true;
     }
 
     /// <summary> Load a piece anew, because other mods are on now. </summary>

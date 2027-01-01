@@ -45,6 +45,8 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
     private readonly State?[] _on = new State?[5];
     private readonly (int Level, uint Key, Worn Top)?[] _before = new (int, uint, Worn)?[5];
     private readonly (uint Gear, int Times)[] _failed = new (uint, int)[5];
+    // Torn pieces that the next layer already shows through.
+    private readonly bool[] _through = new bool[5];
     private string _mods = "";
 
     /// <summary> What went wrong the last time, or empty. </summary>
@@ -87,6 +89,36 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
             _before[slot] = (level, key, top);
     }
 
+    /// <summary> The next layer that isn't destroyed yet, or else the last one. -1 if there is none. </summary>
+    private int After(int slot, int level, uint top)
+    {
+        var all = Of(slot);
+        var end = Base(slot);
+        for (var i = level + 1; i <= end; ++i)
+            // Nothing would change if it looks the same.
+            if (Key(all[i]) is { } key && (key != top || i == end) && (i == end || !destroyer.IsGone(slot, key)))
+                return i;
+        return -1;
+    }
+
+    private Layer? Next(int slot)
+        => !dresser.Ready || _on[slot] is { Trying: true } ? null
+            : After(slot, _on[slot]?.Level ?? -1, _on[slot]?.Top.Equipped ?? destroyer.Slots[slot].Equipped) is >= 0 and var next ? Of(slot)[next] : null;
+
+    /// <summary> What shows through holes in the gear of a slot: its looks, and something that changes whenever it has to be made anew. Null for the plain body. </summary>
+    public (uint Look, string Id)? Beneath(int slot)
+        => Next(slot) is { } l && Key(l) is { } look && (look != 0 || l.Mods.Count > 0) ? (look, $"{look}|{Describe(l.Mods)}") : null;
+
+    /// <summary> Turn on the mods of what shows through the holes. </summary>
+    public void Ready(int slot)
+    {
+        _through[slot] = true;
+        UseMods();
+    }
+
+    private static string Describe(IEnumerable<LayerMod> mods)
+        => string.Join("|", mods.Select(m => $"{m.Folder}:{m.Priority}:{string.Join(",", m.Options.Select(o => $"{o.Key}={string.Join("+", o.Value)}"))}"));
+
     // ---- Changing clothes ----
 
     /// <summary> A piece or a layer was just destroyed. </summary>
@@ -107,13 +139,7 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
         var top = on?.Top.Equipped ?? destroyer.Slots[slot].Equipped;
         if (_failed[slot].Gear == top && _failed[slot].Times >= 4)
             return;
-        int next = -1, end = Base(slot);
-        for (var i = on == null ? 0 : on.Level + 1; i <= end && next < 0; ++i)
-        {
-            // Nothing would change if it looks the same.
-            if (Key(all[i]) is { } key && (key != top || i == end) && (i == end || !destroyer.IsGone(slot, key)))
-                next = i;
-        }
+        var next = After(slot, on?.Level ?? -1, top);
         if (next < 0)
             return;
         if (on == null)
@@ -132,6 +158,7 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
     {
         var l = Of(slot)[level];
         _on[slot] = new State { Level = level, Key = Key(l) ?? 0, Top = top, Trying = trying };
+        _through[slot] = false;
         // The mods first, so that the right model is there when the item is loaded.
         UseMods();
         if (dresser.Put(slot, l.Small ? 0 : l.Item, [l.Dye, l.SecondDye]) is { } wrong)
@@ -170,8 +197,12 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
     {
         _failed[slot] = default;
         _before[slot] = null;
+        _through[slot] = false;
         if (_on[slot] is not { } on)
+        {
+            UseMods();
             return;
+        }
         destroyer.Drop(slot, new HashSet<uint> { on.Top.Equipped });
         Up(slot);
     }
@@ -182,6 +213,15 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
         for (var i = 0; i < 5; ++i)
         {
             var worn = destroyer.Slots[i].Equipped;
+            if (_through[i] && destroyer.Slots[i].Beneath.Length == 0)
+            {
+                // Other gear, or repaired.
+                _through[i] = false;
+                UseMods();
+            }
+            else if (!_through[i] && destroyer.Slots[i] is { Destroyed: false, Rips.Count: > 0, Beneath.Length: > 0 })
+                // Torn gear that was put back on.
+                Ready(i);
             if (_before[i] is { } b)
             {
                 _before[i] = null;
@@ -227,6 +267,7 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
     {
         _failed[slot] = default;
         Problem = "";
+        destroyer.Refit(slot);
         if (_on[slot] is not { } on)
             return;
         if (on.Level >= Of(slot).Count || Key(Of(slot)[on.Level]) == null)
@@ -262,9 +303,9 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
         // If two layers use the same mod, the one further down the body decides.
         var all = new Dictionary<string, LayerMod>();
         for (var i = 0; i < 5; ++i)
-            foreach (var m in Now(i)?.Mods ?? [])
+            foreach (var m in (_through[i] ? Next(i)?.Mods ?? [] : []).Concat(Now(i)?.Mods ?? []))
                 all[m.Folder] = m;
-        var now = string.Join("|", all.Values.Select(m => $"{m.Folder}:{m.Priority}:{string.Join(",", m.Options.Select(o => $"{o.Key}={string.Join("+", o.Value)}"))}"));
+        var now = Describe(all.Values);
         if (now == _mods)
             return;
         _mods = now;
@@ -278,6 +319,7 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
         Array.Clear(_on);
         Array.Clear(_before);
         Array.Clear(_failed);
+        Array.Clear(_through);
         UseMods();
     }
 
@@ -287,7 +329,9 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
     /// <summary> The plugin is being turned off. </summary>
     public void Stop()
     {
+        Array.Clear(_through);
         for (var i = 0; i < 5; ++i)
             Up(i, false);
+        UseMods();
     }
 }

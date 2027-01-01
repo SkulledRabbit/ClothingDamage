@@ -5,7 +5,8 @@ namespace ClothingDamage.Core;
 /// <summary> Fits the bare body beneath the clothes and removes the skin nobody can see. </summary>
 public sealed class Body
 {
-    private const float Gap = 0.003f, FadeIn = 0.025f;
+    private const float FadeIn = 0.025f;
+    private readonly float _gap;
     private static readonly HashSet<string> WaistBones = ["n_hara", "j_kosi", "j_sebo_a", "j_asi_a_l", "j_asi_a_r"];
     // Parts of limbs and neck that the game hides when gloves, boots or a collar bring their own. The other model is made
     // to fit the bare body exactly, so the skin has to stay as it is where one of these starts.
@@ -41,9 +42,12 @@ public sealed class Body
     /// <param name="cloth"> The uncut clothes. </param>
     /// <param name="bareSkin"> Skin the outfit already showed. Matching body skin is used exactly as it is. </param>
     /// <param name="weightsAt"> Bone weights of the clothes at a triangle and point. </param>
+    /// <param name="gap"> How far beneath the clothes it has to stay. </param>
+    /// <param name="loose"> Nothing else joins at its edges, so they may move as well. </param>
     public Body(List<Mesh> body, float sign, Bvh cloth, Bvh? bareSkin, bool isTop, float reach,
-        Func<int, Vector3, List<(string, float)>> weightsAt)
+        Func<int, Vector3, List<(string, float)>> weightsAt, float gap = 0.003f, bool loose = false)
     {
+        _gap = gap;
         (_meshes, _sign, _cloth, _isTop) = (body, sign, cloth, isTop);
         Dictionary<(int, int, int), int> index = [];
         List<Vector3> pts = [];
@@ -105,7 +109,7 @@ public sealed class Body
                     (_natural[i], _shown[i]) = (h.Distance <= 0.012f, true);
         var isFixed = (bool[])_natural.Clone();
         foreach (var ((a, b), c) in uses)
-            if (c == 1)
+            if (c == 1 && !loose)
                 isFixed[a] = isFixed[b] = true;
         foreach (var (a, b) in seams)
             isFixed[a] = isFixed[b] = true;
@@ -181,19 +185,19 @@ public sealed class Body
         {
             var side = Vector3.Dot(p - q.Point, q.Normal);
             // Near an open hem the closest point is off to one side, so leave it.
-            if (side > -Gap && MathF.Abs(side) >= 0.6f * q.Distance)
-                found = q.Point - q.Normal * Gap;
+            if (side > -_gap && MathF.Abs(side) >= 0.6f * q.Distance)
+                found = q.Point - q.Normal * _gap;
         }
         // With several layers, go under the innermost. Inward-facing layers, such as the back of a strap, are passed.
-        var o = p - d * Gap;
-        var left = _limit[i] + Gap;
+        var o = p - d * _gap;
+        var left = _limit[i] + _gap;
         for (var k = 0; k < 12 && left > 0; ++k)
         {
             if (cloth.Cast(o, d, left) is not { } h)
                 break;
             if (Vector3.Dot(h.Normal, d) < -0.25f)
             {
-                var c = h.Point - h.Normal * Gap;
+                var c = h.Point - h.Normal * _gap;
                 if (found is not { } f || Vector3.Dot(c - p, d) > Vector3.Dot(f - p, d))
                     found = c;
             }
@@ -228,7 +232,7 @@ public sealed class Body
                     return;
                 var move = q - _rest[i];
                 // Squeezing goes inwards. Anything else is a bad match, such as an arm drawn to a cuff.
-                if (move.Length() > _limit[i] + Gap || Vector3.Dot(move, _inward[i]) < 0.5f * move.Length())
+                if (move.Length() > _limit[i] + _gap || Vector3.Dot(move, _inward[i]) < 0.5f * move.Length())
                     return;
                 off[i] = move;
                 next[i] = true;
@@ -345,7 +349,7 @@ public sealed class Body
         if (torn.Nearest(p, 0.05f) is { } q && Vector3.Dot(q.Normal, _inward[i]) < -0.2f)
         {
             var side = Vector3.Dot(p - q.Point, q.Normal);
-            if (side > -Gap / 3 && side >= 0.6f * q.Distance)
+            if (side > -_gap / 3 && side >= 0.6f * q.Distance)
                 return true;
         }
         return torn.Cast(p, _inward[i], _limit[i]) is { } h && Vector3.Dot(h.Normal, _inward[i]) < -0.25f;

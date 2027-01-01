@@ -22,7 +22,7 @@ public sealed partial class Store : IDisposable
     /// <summary> Why others can't see the gear, or empty when they can. </summary>
     public string Problem { get; private set; } = "";
 
-    [GeneratedRegex(@"^(Head|Body|Hands|Legs|Feet)_((?<session>[0-9a-f]{9})_)?\d+\.mdl$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(Head|Body|Hands|Legs|Feet)_((?<session>[0-9a-f]{9})_)?\d+\.(mdl|mtrl)$", RegexOptions.IgnoreCase)]
     private static partial Regex OwnFile();
 
     public Store(string privateFolder, Action<string> log)
@@ -33,8 +33,8 @@ public sealed partial class Store : IDisposable
     }
 
     /// <param name="mods"> Penumbra's mod folder, or null to keep the files private. </param>
-    public string NewFile(string slot, string? mods)
-        => Path.Combine(Folder(mods), $"{slot}_{_session}_{++_count}.mdl");
+    public string NewFile(string slot, string? mods, string kind = "mdl")
+        => Path.Combine(Folder(mods), $"{slot}_{_session}_{Interlocked.Increment(ref _count)}.{kind}");
 
     private string Folder(string? mods)
     {
@@ -110,7 +110,7 @@ public sealed partial class Store : IDisposable
 
     // Only ever touch files this plugin made.
     private static IEnumerable<string> Files(string folder)
-        => Directory.Exists(folder) ? Directory.GetFiles(folder, "*.mdl").Where(f => OwnFile().IsMatch(Path.GetFileName(f))) : [];
+        => Directory.Exists(folder) ? Directory.GetFiles(folder, "*.m*").Where(f => OwnFile().IsMatch(Path.GetFileName(f))) : [];
 
     private void Delete(string f)
     {
