@@ -11,7 +11,7 @@ public sealed partial class InfoBar
     /// <summary> Whether all gear together, or any piece, is below what the player set. </summary>
     private bool Low()
     {
-        var all = Enumerable.Range(0, 5).Select(i => Value(i, _config.BarShows, false)).OfType<float>().ToList();
+        var all = Enumerable.Range(0, 5).Select(i => Value(i, _config.BarShows)).OfType<float>().ToList();
         return all.Count > 0 && (all.Average() * 100 < _config.OnScreenTotal || all.Min() * 100 < _config.OnScreenPiece);
     }
 
@@ -111,7 +111,7 @@ public sealed partial class InfoBar
         foreach (var shape in Person.Shapes)
         {
             // Gear that is hidden or not there is see-through.
-            var color = shape.Slot is 0 && Hidden(0) ? Doll.Empty : Doll.Color(Value(shape.Slot, _config.BarShows, true), blink);
+            var color = shape.Slot is 0 && Hidden(0) ? Doll.Empty : Doll.Color(Value(shape.Slot, _config.BarShows), blink);
             // The piece the mouse is on stands out.
             if (chosen is { } c)
                 color = shape.Slot == c ? Vector4.Lerp(color, Vector4.One, 0.35f) with { W = 1 } : color with { W = color.W * 0.45f };

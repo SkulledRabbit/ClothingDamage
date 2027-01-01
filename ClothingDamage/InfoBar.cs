@@ -77,18 +77,17 @@ public sealed partial class InfoBar : IDisposable
 
     private float? Overall(BarShows what)
     {
-        var all = Enumerable.Range(0, 5).Select(i => Value(i, what, false));
+        var all = Enumerable.Range(0, 5).Select(i => Value(i, what));
         return what is BarShows.Clothing && !_config.BarWorst ? all.Average() : all.Min();
     }
 
     /// <summary> Rounded down, so that 100% means nothing is wrong and 0% that it's really gone. </summary>
     private static string Percent(float v) => $"{(int)MathF.Floor(v * 100 + 0.01f)}%";
 
-    /// <param name="scaled"> Count cloth from whole to destroyed instead of from whole to nothing. </param>
-    private float? Value(int slot, BarShows what, bool scaled)
+    private float? Value(int slot, BarShows what)
     {
         var item = _item[slot];
-        var cloth = _destroyer.Cloth(slot, scaled);
+        var cloth = _destroyer.Cloth(slot);
         return what switch
         {
             BarShows.Durability => item,
@@ -164,10 +163,10 @@ public sealed partial class InfoBar : IDisposable
         for (var i = 0; i < 5; ++i)
         {
             var y = Middle(i + 1);
-            draw.AddText(new Vector2(names, y), C(Value(i, BarShows.Lower, false) == null ? Dim : Style.Text), Game.SlotNames[i]);
-            Meter(draw, new Vector2(left, y - 1 * U), new Vector2(bar, text + 2 * U), Text(i, first), Value(i, first, false), Value(i, first, true), blink);
+            draw.AddText(new Vector2(names, y), C(Value(i, BarShows.Lower) == null ? Dim : Style.Text), Game.SlotNames[i]);
+            Meter(draw, new Vector2(left, y - 1 * U), new Vector2(bar, text + 2 * U), Text(i, first), Value(i, first), Value(i, first), blink);
             // Both count when it's about the lower one.
-            var shade = Value(i, second, true);
+            var shade = Value(i, second);
             Right(draw, right, y, Text(i, second), shade == null || _config.BarShows is not BarShows.Lower || shade >= 0.75f ? Dim : shade <= 0 ? Doll.Red : Doll.Color(shade));
         }
     }
@@ -178,7 +177,7 @@ public sealed partial class InfoBar : IDisposable
     private string Text(int slot, BarShows what)
         => what is BarShows.Clothing && _destroyer.Cloth(slot) <= 0 ? "destroyed"
             : what is BarShows.Clothing && Hidden(slot) ? "hidden"
-            : Value(slot, what, false) is { } v ? Percent(v) : "-";
+            : Value(slot, what) is { } v ? Percent(v) : "-";
 
     /// <summary> Something is equipped here, but the character doesn't show it, so there is nothing to tear either. </summary>
     private bool Hidden(int slot) => _item[slot] != null && (_destroyer.Slots[slot].Equipped & 0xFFFF) == 0;

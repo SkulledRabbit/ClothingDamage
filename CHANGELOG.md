@@ -1,7 +1,8 @@
 # Changelog
 
-## 0.11.9.0
+## 0.11.10.0
 - **Open the window from the figure on screen.** Hold Ctrl and the mouse turns into a needle and thread. Click a piece to see it in the **Sewing** tab with its first rip chosen, or to open the **Status** tab if sewing is off. Works even with **Click through** on. Choose the keys and the mouse button in **Settings**, **On screen**, or turn it off.
+- **The percentage of a piece** now counts down to 0% when it's destroyed, and every rip counts. Before, it was the share of cloth left, which hardly changed with cuts and claw marks. The figure on screen uses the same number, so it can appear a little earlier.
 - Fixed: on outfits that show some skin of their own, such as at the neckline, a fuller body could come through the cloth around it after any rip.
 
 ## 0.11.7.0

@@ -339,9 +339,12 @@ public sealed class Destroyer : IDisposable
     /// <summary> How much damage it takes to rip this piece, compared to normal. </summary>
     public float Strength(int slot) => _seams.Strength(slot, Slots[slot].Equipped);
 
+    /// <summary> How far what is showing in a slot is from being destroyed, from 1 to 0. Layers above and below it don't count. </summary>
+    public float Left(int slot)
+        => Slots[slot] is var s && s.Destroyed ? 0 : Profile.Left(s.Rips.Count(r => !r.Drawn), s.Covered ?? s.Garment?.Covered, s.Remaining, _config.DestroyedAtPercent / 100f);
+
     /// <summary> How much of a piece is left, from 1 to 0, or null if there is nothing that could be torn. </summary>
-    /// <param name="scaled"> Reach 0 at the point where the piece is destroyed. </param>
-    public float? Cloth(int slot, bool scaled = false)
+    public float? Cloth(int slot)
     {
         var s = Slots[slot];
         // Down to the last layer, which can be small clothes that don't count as gear.
@@ -349,7 +352,7 @@ public sealed class Destroyer : IDisposable
             return 0;
         if ((s.Equipped & 0xFFFF) == 0 || s.Problem != null)
             return null;
-        var left = s.Destroyed ? 0 : scaled ? Math.Clamp(1 - (1 - s.Remaining) / (1 - _config.DestroyedAtPercent / 100f), 0.01f, 1) : s.Remaining;
+        var left = Left(slot);
         // With layers, it's how much of all of them together.
         return Layers?.Depth(slot) is (var now, > 1 and var of) ? now >= of ? 0 : (of - 1 - now + left) / of : left;
     }
@@ -632,7 +635,7 @@ public sealed class Destroyer : IDisposable
             return;
         }
         // A piece counts as fully torn at the point where it is destroyed, with everything beneath it.
-        var pieces = Slots.Select((s, i) => Cloth(i, true) is not { } left ? (Statuses.Piece?)null
+        var pieces = Slots.Select((s, i) => Cloth(i) is not { } left ? (Statuses.Piece?)null
             : new Statuses.Piece(Game.SlotNames[i], _config.Slots[i], s.Rips.Count == 0 && left >= 1 ? 0 : 1 - left, left <= 0, s.Rips.Count)).ToList();
         _moodles.Show(Statuses.Pick(_config.Messages, pieces, DefaultIcon));
     }
@@ -1288,7 +1291,7 @@ public sealed class Destroyer : IDisposable
         for (var i = 0; i < 5; ++i)
         {
             var s = Slots[i];
-            lines.Add($"{Game.SlotNames[i]}: e{Game.Equipped(p, i) & 0xFFFF:D4}, durability {(_worn[i] is { } w ? $"{w.Durability:P1}" : "?")}, {s.Rips.Count} rips{(s.Garment != null ? $" ({s.Garment.Vertices} vertices, merged {s.Garment.Merged}x)" : "")}, {s.Remaining:P0} left, covers {((s.Covered ?? s.Garment?.Covered) is { } area ? $"{area:F2} m2, {Profile.Rips(area)} to destroy" : "?")}, strength {Strength(i):P0}{(s.Destroyed ? ", destroyed" : "")}{(s.TuckedWith != 0 ? ", fitted together" : "")}, built in {s.BuildMs} ms, {(s.Reload.Length > 0 ? s.Reload : "no reload yet")}{(s.Garment != null ? $", squeeze {s.Garment.Squeeze * 1000:F1} mm" : "")}{(s.Problem != null ? $", problem: {s.Problem}" : "")}");
+            lines.Add($"{Game.SlotNames[i]}: e{Game.Equipped(p, i) & 0xFFFF:D4}, durability {(_worn[i] is { } w ? $"{w.Durability:P1}" : "?")}, {s.Rips.Count} rips{(s.Garment != null ? $" ({s.Garment.Vertices} vertices, merged {s.Garment.Merged}x)" : "")}, {Left(i):P0} left ({s.Remaining:P1} of the cloth), covers {((s.Covered ?? s.Garment?.Covered) is { } area ? $"{area:F2} m2, {Profile.Rips(area)} to destroy" : "?")}, strength {Strength(i):P0}{(s.Destroyed ? ", destroyed" : "")}{(s.TuckedWith != 0 ? ", fitted together" : "")}, built in {s.BuildMs} ms, {(s.Reload.Length > 0 ? s.Reload : "no reload yet")}{(s.Garment != null ? $", squeeze {s.Garment.Squeeze * 1000:F1} mm" : "")}{(s.Problem != null ? $", problem: {s.Problem}" : "")}");
             if (s.Source != null)
                 lines.Add($"    {s.Source.GamePath} | {Path.GetFileName(s.Source.ActualPath)} | bodies: {string.Join(", ", s.Source.Bodies.Select(b => $"{Path.GetFileName(b.Path)} (c{b.Race:D4})"))} | hidden: {(s.Source.Hidden.Count == 0 ? "none" : string.Join(", ", s.Source.Hidden.Select(h => $"{Path.GetFileName(h.Model.Path)} (c{h.Model.Race:D4}) [{string.Join(" ", h.Attributes)}]")))}");
             if (s.Garment != null)

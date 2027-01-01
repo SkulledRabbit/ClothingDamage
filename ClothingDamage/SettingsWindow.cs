@@ -139,7 +139,8 @@ public sealed partial class SettingsWindow : Window
                 _destroyer.AddRips(1, i, byHand: true);
             ImGui.SameLine();
             var strength = _destroyer.Strength(i);
-            Bar(s.Destroyed ? 0 : s.Remaining, s.Destroyed ? "destroyed" : $"{s.Remaining:P0}", s.Remaining > 0.6f ? Good : s.Remaining > 0.4f ? Warn : Accent, MathF.Min(ImGui.GetContentRegionAvail().X - 130 * U, 340 * U));
+            var left = _destroyer.Left(i);
+            Bar(left, s.Destroyed ? "destroyed" : $"{left:P0}", left > 0.6f ? Good : left > 0.3f ? Warn : Accent, MathF.Min(ImGui.GetContentRegionAvail().X - 130 * U, 340 * U));
             ImGui.SameLine();
             ImGui.TextColored(Dim, s.Rips.Count switch { 0 => "no rips", 1 => "1 rip", var n => $"{n} rips" });
             if (_destroyer.Layers?.Depth(i) is (> 0 and var now, _) && _destroyer.Layers.Top(i) != null)
