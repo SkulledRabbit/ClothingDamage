@@ -154,6 +154,7 @@ public sealed class RemakeGame
     private record struct Pose(Vector2 Point, Vector2 Place, float Angle, float Scale);
 
     private readonly bool _easy, _click;
+    private readonly float _tempo, _patience;
     private readonly Random _rng;
     private readonly List<Loose> _loose;
     private readonly List<(Vector2 At, float Score, int Seam)>[] _sewn;
@@ -174,7 +175,7 @@ public sealed class RemakeGame
     /// <summary> The route that is being sewn. </summary>
     public int Route { get; private set; }
     public int Snags { get; private set; }
-    public float Limit => 16 + 5 * Pattern.Parts.Count + 5 * Pattern.Routes.Count + Pattern.Routes.Sum(r => r.Length) / 11 * 1.9f;
+    public float Limit => (16 + 5 * Pattern.Parts.Count + 5 * Pattern.Routes.Count + Pattern.Routes.Sum(r => r.Length) / 11 * 1.9f / _tempo) * _patience;
     public float? Left => _easy ? null : MathF.Max(0, Limit - _time);
     /// <summary> The part in the player's hand is over its place, but turned the wrong way. </summary>
     public bool Twisted { get; private set; }
@@ -182,9 +183,12 @@ public sealed class RemakeGame
     public bool Snagged => _snagged < 2.5f;
 
     /// <param name="click"> Start and stop sewing with a click each, so that no button has to be held. </param>
-    public RemakeGame(int slot, bool easy, int seed = 0, bool click = false)
+    /// <param name="speed"> 1 is normal. </param>
+    /// <param name="time"> 1 is normal. The time for sewing itself follows the speed. </param>
+    public RemakeGame(int slot, bool easy, int seed = 0, bool click = false, float speed = 1, float time = 1)
     {
         (Slot, _easy, _click, _rng) = (slot, easy, click, new Random(seed));
+        (_tempo, _patience) = (speed, time);
         Pattern = new Pattern(slot);
         _sewn = Pattern.Routes.Select(_ => new List<(Vector2, float, int)>()).ToArray();
         var order = Enumerable.Range(0, Pattern.Parts.Count).ToArray();
@@ -429,7 +433,7 @@ public sealed class RemakeGame
         _pose.Angle = MathF.IEEERemainder(_pose.Angle + turn, 360);
 
         // Always the same speed, apart from a moment to start and stop.
-        var full = _easy ? 8f : 11f;
+        var full = (_easy ? 8f : 11f) * _tempo;
         _speed = sewing ? MathF.Min(full, _speed + full * seconds / 0.15f) : MathF.Max(0, _speed - full * seconds / 0.08f);
         if (_speed <= 0)
             return;

@@ -29,6 +29,9 @@ public sealed class Destroyer : IDisposable
         public bool? HasLimbs;
         // The area it covers, in square metres. Null until someone looked.
         public float? Covered;
+        // Its rips are from the last time the game ran, so the torn model has to be made again.
+        public bool Restore;
+        public int Tries;
     }
 
     // Torn gloves show the sleeves inside them, and torn boots the trouser legs. For that the piece beneath is tucked in
@@ -48,6 +51,13 @@ public sealed class Destroyer : IDisposable
     public readonly Store Store;
     private readonly Random _rng = new();
     private readonly CancellationTokenSource _stop = new();
+    private readonly Func<ulong> _character;
+    private readonly string _folder;
+    // Whose gear this is. 0 until the character is there and what was saved for it is loaded.
+    private ulong _who;
+    private bool _dirty, _seen, _zoned;
+    private DateTime _saved, _entered;
+    private Task _saving = Task.CompletedTask;
 
     public readonly Slot[] Slots = [new(), new(), new(), new(), new()];
     public readonly HealthTracker Health = new();
@@ -71,7 +81,7 @@ public sealed class Destroyer : IDisposable
     private int _generation, _frame, _reloadAll = -1;
     private string _hiding = "";
     private bool _fought, _dead, _wasFighting;
-    private readonly SanctuaryWatch _sanctuary = new();
+    private SanctuaryWatch _sanctuary = new();
     // Rips asked for by hand don't have to wait for the pause between updates.
     private bool _byHand;
     private int _making;
@@ -89,8 +99,9 @@ public sealed class Destroyer : IDisposable
     private bool Active => _config.Enabled && Profile.Enabled && !_client.IsPvP;
 
     public Destroyer(Config config, Game game, Moodles moodles, IFramework framework, IObjectTable objects, IClientState client, ICondition condition,
-        IPluginLog log, string folder)
+        IPluginLog log, string folder, Func<ulong> character)
     {
+        (_character, _folder) = (character, Path.Combine(folder, "torn"));
         (_config, _game, _moodles, _framework, _objects, _client, _condition, _log) = (config, game, moodles, framework, objects, client, condition, log);
         Store = new Store(Path.Combine(folder, "cache"), m => log.Verbose(m));
         framework.Update += Tick;
@@ -113,18 +124,113 @@ public sealed class Destroyer : IDisposable
     {
         Health.Reset();
         _moodles.Forget();
-        if (_config.RepairOnZoneChange)
-            AutoRepair();
+        // Logging in and out looks like this as well. So it only counts once the character is there again.
+        _zoned = true;
     }
 
     private void LoggedOut(int _, int __)
     {
-        Repair();
-        _seams.Clear();
+        Leave();
         Health.Reset();
         _moodles.Forget();
-        Array.Clear(_worn);
     }
+
+    // ---- Remembering it all ----
+
+    /// <summary> Save soon, because something changed. </summary>
+    public void Keep() => _dirty = true;
+
+    private string FileOf(ulong who) => Path.Combine(_folder, $"{who:x16}.bin");
+
+    /// <summary> Bring back what this character's gear looked like the last time. </summary>
+    private void Enter(ulong who)
+    {
+        if (_who != 0)
+            Leave();
+        (_who, _entered, _zoned, _seen, _dirty) = (who, DateTime.UtcNow, false, false, false);
+        try
+        {
+            _saving.Wait();
+            var file = FileOf(who);
+            if (!File.Exists(file))
+                return;
+            if (_config.RepairOnLogout)
+            {
+                File.Delete(file);
+                return;
+            }
+            var m = Memory.Read(File.ReadAllBytes(file));
+            foreach (var p in m.Pieces.Where(p => p.Rips.Count > 0))
+                _wardrobe[(p.Slot, p.Equipped, p.Race)] = new Slot { Equipped = p.Equipped, Rips = p.Rips, Destroyed = p.Destroyed, Remaining = p.Remaining, Covered = p.Covered, Restore = true };
+            foreach (var (slot, gear, bonus) in m.Seams)
+                foreach (var b in bonus)
+                    _seams.Add(slot, gear, b);
+            foreach (var (slot, gear, by) in m.Offsets)
+                _offset[(slot, gear)] = by;
+            m.Worn.CopyTo(_worn, 0);
+            _log.Information($"Torn gear from last time: {m.Pieces.Count} pieces");
+        }
+        catch (Exception e)
+        {
+            _log.Warning(e, "Could not load the torn gear from last time");
+        }
+    }
+
+    private void Leave()
+    {
+        if (_who != 0)
+            Save(true);
+        _who = 0;
+        _seen = _zoned = false;
+        Repair();
+        _seams.Clear();
+        _sanctuary = new SanctuaryWatch();
+        Array.Clear(_worn);
+        for (var i = 0; i < 5; ++i)
+            Slots[i] = new Slot();
+        _race = 0;
+        _dirty = false;
+    }
+
+    private void Save(bool now = false)
+    {
+        (_dirty, _saved) = (false, DateTime.UtcNow);
+        var file = FileOf(_who);
+        var m = new Memory();
+        if (!_config.RepairOnLogout)
+        {
+            var all = _wardrobe.Select(w => (w.Key.Slot, w.Key.Equipped, w.Key.Race, Piece: w.Value)).Concat(Slots.Select((s, i) => (Slot: i, s.Equipped, Race: _race, Piece: s)));
+            foreach (var (slot, gear, race, s) in all)
+                if (s.Rips.Count > 0)
+                    m.Pieces.Add(new Memory.Piece(slot, gear, race, s.Destroyed, s.Remaining, s.Covered, s.Rips));
+            m.Seams.AddRange(_seams.All);
+            m.Offsets.AddRange(_offset.Where(o => o.Value != 0).Select(o => (o.Key.Item1, o.Key.Item2, o.Value)));
+            _worn.CopyTo(m.Worn, 0);
+        }
+        var data = m.Pieces.Count + m.Seams.Count + m.Offsets.Count > 0 ? m.Write() : null;
+        _saving = _saving.ContinueWith(_ =>
+        {
+            try
+            {
+                if (data == null)
+                {
+                    File.Delete(file);
+                    return;
+                }
+                Directory.CreateDirectory(_folder);
+                // Never leaves half a file behind, whatever happens in between.
+                File.WriteAllBytes(file + ".new", data);
+                File.Move(file + ".new", file, true);
+            }
+            catch (DirectoryNotFoundException) { }
+            catch (Exception e) { _log.Warning(e, "Could not save the torn gear"); }
+        }, TaskScheduler.Default);
+        if (now)
+            _saving.Wait(3000);
+    }
+
+    public bool Fighting => _condition[ConditionFlag.InCombat];
+    public bool InDuty => _condition[ConditionFlag.BoundByDuty] || _condition[ConditionFlag.BoundByDuty56] || _condition[ConditionFlag.BoundByDuty95];
 
     public void AddRips(int count, int? slot = null, RipStyle? style = null, bool byHand = false)
     {
@@ -178,6 +284,7 @@ public sealed class Destroyer : IDisposable
         int Asked() => _worn[slot] is { } w ? Profile.RipsAt(w.Durability, Strength(slot), Slots[slot].Covered) : 0;
         var before = Asked();
         _seams.Add(slot, Slots[slot].Equipped, bonus);
+        Keep();
         Shift(slot, Asked() - before);
         return true;
     }
@@ -293,8 +400,23 @@ public sealed class Destroyer : IDisposable
                 return;
             }
 
+            if (_character() is not 0 and var who && who != _who)
+                Enter(who);
+            if (_who == 0)
+                return;
+            if (_zoned)
+            {
+                _zoned = false;
+                // A change right after logging in belongs to that.
+                if (_config.RepairOnZoneChange && DateTime.UtcNow - _entered > TimeSpan.FromSeconds(3))
+                    AutoRepair();
+            }
+            if (_dirty && DateTime.UtcNow - _saved > TimeSpan.FromSeconds(2))
+                Save();
+
             WatchHealth(player);
-            if (_frame % 15 == 0)
+            // Not before the gear from last time is back, or a repair in the meantime would go unnoticed.
+            if (_seen && _frame % 15 == 0)
                 WatchDurability();
             if (!Game.Ready(player.Address))
             {
@@ -408,7 +530,7 @@ public sealed class Destroyer : IDisposable
             var now = Game.Equipped(player, i);
             if (Slots[i].Equipped == now && _race == race)
                 continue;
-            if (Slots[i].File != null)
+            if (Slots[i].File != null || Slots[i].Restore)
             {
                 _wardrobe[(i, Slots[i].Equipped, _race)] = Slots[i];
                 changed = true;
@@ -423,8 +545,11 @@ public sealed class Destroyer : IDisposable
             Changed?.Invoke(i);
         }
         _race = race;
-        if (changed)
-            Publish();
+        _seen = true;
+        if (!changed)
+            return;
+        Keep();
+        Publish();
     }
 
     private void UpdateStatus()
@@ -493,7 +618,7 @@ public sealed class Destroyer : IDisposable
     /// </summary>
     private bool Settled(nint player)
     {
-        if (_pending.Count == 0 && _heal == 0 && _close.Count == 0 && !FollowsItems && !Partners.Any(p => OutOfStep(p, player)))
+        if (_pending.Count == 0 && _heal == 0 && _close.Count == 0 && !FollowsItems && !Slots.Any(s => s.Restore) && !Partners.Any(p => OutOfStep(p, player)))
             return true;
         var since = DateTime.UtcNow - _changed;
         for (var i = 0; i < 5; ++i)
@@ -635,6 +760,16 @@ public sealed class Destroyer : IDisposable
             ++For(i).Heal;
             Shift(i, 1);
         }
+        // Gear from last time. Penumbra has to be there first, and other plugins need a moment to dress the character.
+        if (Slots.Any(s => s.Restore) && _game.PenumbraVersion() != null && DateTime.UtcNow - _entered > TimeSpan.FromSeconds(2))
+            for (var i = 0; i < 5; ++i)
+            {
+                var s = Slots[i];
+                if (s is { Restore: true, Problem: not null, Tries: < 5 } && DateTime.UtcNow - _entered > TimeSpan.FromSeconds(5 * (s.Tries + 1)))
+                    (s.Problem, s.Tries) = (null, s.Tries + 1);
+                if (s.Restore && Usable(player, i))
+                    For(i);
+            }
         if (FollowsItems)
             for (var i = 0; i < 5; ++i)
             {
@@ -642,6 +777,9 @@ public sealed class Destroyer : IDisposable
                     continue;
                 var want = Math.Clamp(profile.RipsAt(worn.Durability, Strength(i), Slots[i].Covered) - _offset.GetValueOrDefault((i, Slots[i].Equipped)), 0, 200);
                 var s = Slots[i];
+                // Comes back as it was, destroyed or not.
+                if (s.Restore && want == s.Rips.Count)
+                    continue;
                 if ((want != s.Rips.Count || plan.ContainsKey(i)) && !(s.Destroyed && want > s.Rips.Count) && Usable(player, i))
                     For(i).Target = want;
             }
@@ -816,6 +954,7 @@ public sealed class Destroyer : IDisposable
             var old = r.Slot.File;
             (r.Slot.Garment, r.Slot.Rips, r.Slot.File, r.Slot.Destroyed, r.Slot.Remaining, r.Slot.BuildMs, r.Slot.Problem, r.Slot.TuckedWith)
                 = (r.Garment, r.Rips, r.File, r.Destroyed, r.Remaining, r.Ms, r.Problem, r.TuckedWith);
+            r.Slot.Restore = false;
             if (r.Problem != null)
                 LastError = $"{Game.SlotNames[r.Index]}: {r.Problem}";
             if (r.File != old)
@@ -827,6 +966,7 @@ public sealed class Destroyer : IDisposable
         foreach (var p in Partners)
             if (results.Any(r => r.Problem != null && (r.Index == p.Under || r.Index == p.Over)))
                 _apart.Add((Slots[p.Under].Equipped, Slots[p.Over].Equipped));
+        Keep();
         Publish();
     }
 
@@ -903,6 +1043,7 @@ public sealed class Destroyer : IDisposable
         _wardrobe.Remove((i, Slots[i].Equipped, _race));
         _offset.Remove((i, Slots[i].Equipped));
         _seams.Repaired(i, Slots[i].Equipped);
+        Keep();
         if (Reset(i))
             Publish();
         Changed?.Invoke(i);
@@ -922,6 +1063,7 @@ public sealed class Destroyer : IDisposable
         _close.Clear();
         _offset.Clear();
         _seams.Repaired();
+        Keep();
         _heal = 0;
         Batch.Flush();
         _wardrobe.Clear();
@@ -964,6 +1106,8 @@ public sealed class Destroyer : IDisposable
         _client.TerritoryChanged -= ZoneChanged;
         _client.Logout -= LoggedOut;
         _stop.Cancel();
+        if (_who != 0)
+            Save(true);
         _moodles.Hide();
         Store.Dispose();
         if (Slots.All(s => s.File == null))

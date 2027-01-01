@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Enums;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.Graphics.Scene;
@@ -228,6 +229,10 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
         var item = c->GetInventorySlot(slot switch { 0 => 2, 1 => 3, 2 => 4, 3 => 6, _ => 7 });
         return item == null || item->ItemId == 0 ? null : (item->ItemId, item->Condition / 30000f);
     }
+
+    /// <summary> In an inn room, a house or the barracks. </summary>
+    public static unsafe bool AtHome
+        => GameMain.Instance() is var main && main != null && (TerritoryIntendedUse)main->CurrentTerritoryIntendedUseId is TerritoryIntendedUse.Inn or TerritoryIntendedUse.HousingIndoor or TerritoryIntendedUse.GrandCompanyBarracks;
 
     public static unsafe Sanctuary InSanctuary
     {

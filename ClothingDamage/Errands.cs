@@ -29,10 +29,9 @@ public sealed class Errands : IDisposable
     private readonly IPluginLog _log;
     private readonly Action _save;
     private readonly Random _rng = new();
+    private readonly Func<(Sanctuary Now, bool Home)> _place = () => (Game.InSanctuary, Game.AtHome);
     private readonly HashSet<uint> _fighting = [];
     private readonly HashSet<ushort> _inFate = [];
-    // Rips a spool was already used on, so stopping halfway doesn't cost another one.
-    private readonly HashSet<Rip> _threaded = [], _cut = [];
     private List<Spot>? _spots;
     private int _frame;
     private bool _failed;
@@ -51,7 +50,7 @@ public sealed class Errands : IDisposable
 
     // ---- Using it ----
 
-    public bool Threaded(Rip rip) => !On || _threaded.Contains(rip);
+    public bool Threaded(Rip rip) => !On || rip.Threaded;
     public bool CanSew(Rip rip) => Threaded(rip) || _config.Thread > 0;
 
     /// <summary> Use a spool for this rip, or for everything torn on the piece right now. </summary>
@@ -62,18 +61,17 @@ public sealed class Errands : IDisposable
         if (_config.Thread <= 0)
             return false;
         --_config.Thread;
-        // Forget rips that are long gone.
-        _threaded.IntersectWith(_destroyer.Slots.SelectMany(s => s.Rips));
-        if (_config.ThreadPerRip)
-            _threaded.Add(rip);
-        else
-            _threaded.UnionWith(_destroyer.Slots[slot].Rips);
+        // Remembered, so that stopping halfway doesn't cost another one.
+        rip.Threaded = true;
+        if (!_config.ThreadPerRip)
+            _destroyer.Slots[slot].Rips.ForEach(r => r.Threaded = true);
+        _destroyer.Keep();
         _save();
         return true;
     }
 
     // Making a piece again is paid for once, however often it's tried.
-    public bool Cut(int slot) => !On || _config.RemakeThread <= 0 || _destroyer.Slots[slot].Rips is { Count: > 0 } all && all.All(_cut.Contains);
+    public bool Cut(int slot) => !On || _config.RemakeThread <= 0 || _destroyer.Slots[slot].Rips is { Count: > 0 } all && all.All(r => r.Cut);
     public bool CanRemake(int slot) => Cut(slot) || _config.Thread >= _config.RemakeThread;
 
     public void UseForRemake(int slot)
@@ -81,10 +79,27 @@ public sealed class Errands : IDisposable
         if (Cut(slot) || _config.Thread < _config.RemakeThread)
             return;
         _config.Thread -= _config.RemakeThread;
-        _cut.IntersectWith(_destroyer.Slots.SelectMany(s => s.Rips));
-        _cut.UnionWith(_destroyer.Slots[slot].Rips);
         // What is still open afterwards can be sewn with what is left over.
-        _threaded.UnionWith(_destroyer.Slots[slot].Rips);
+        _destroyer.Slots[slot].Rips.ForEach(r => r.Cut = r.Threaded = true);
+        _destroyer.Keep();
+        _save();
+    }
+
+    /// <summary> It went so badly that the cloth can't be used again. </summary>
+    public void Spoil(int slot)
+    {
+        _destroyer.Slots[slot].Rips.ForEach(r => r.Cut = false);
+        _destroyer.Keep();
+    }
+
+    /// <summary> Why gear can't be made again right now, or null if it can. </summary>
+    public string? WhyNotRemake()
+        => _place() is var (now, home) ? RemakeRules.Why(_config.RemakePlace, now, home, _config.RemakeNotFighting && _destroyer.Fighting, _config.RemakeNotInDuty && _destroyer.InDuty,
+            _config.LastRemake + TimeSpan.FromMinutes(_config.RemakeWait) - DateTime.UtcNow) : null;
+
+    public void Remade()
+    {
+        _config.LastRemake = DateTime.UtcNow;
         _save();
     }
 

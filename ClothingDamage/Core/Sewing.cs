@@ -456,6 +456,8 @@ public sealed class Seams
 
     public void Clear() => _all.Clear();
 
+    public IEnumerable<(int Slot, uint Gear, float[] Bonus)> All => _all.Select(s => (s.Key.Slot, s.Key.Gear, s.Value.ToArray()));
+
     /// <summary>
     /// How much of the damage counts, so that a piece twice as strong gets half as many rips and the others the usual number.
     /// Goes together with picking pieces by weight divided by strength.

@@ -4,10 +4,10 @@ using ClothingDamage.Core;
 
 namespace ClothingDamage;
 
-/// <summary> What the entry in the server info bar follows. </summary>
 /// <summary> What to do in the repair window about torn items at 100% or more: show a button, repair when it opens, or wait. </summary>
 public enum FullItems { Button, Open, Wait }
 
+/// <summary> What the entry in the server info bar and the figure follow. </summary>
 public enum BarShows { Material, Durability, Lower }
 
 public enum Role { Tank, Healer, Melee, PhysicalRanged, Caster, CraftingGathering }
@@ -35,6 +35,8 @@ public sealed class Config : IPluginConfiguration
     public bool RepairWithItem;
     public FullItems FullItems = FullItems.Button;
     public bool RepairOnDeath;
+    /// <summary> Also when the game is closed. Otherwise torn gear is saved for the next time. </summary>
+    public bool RepairOnLogout;
     public int RepairAfterCombatSeconds;
     public bool AllowRedraw = true;
     public int DestroyedAtPercent = 25;
@@ -66,6 +68,15 @@ public sealed class Config : IPluginConfiguration
     /// <summary> Destroyed pieces can't be sewn rip by rip, and have to be made again in a harder game. </summary>
     public bool Remake = true;
     public int RemakeThread = 3;
+    public RemakePlace RemakePlace = RemakePlace.Sanctuary;
+    public bool RemakeNotFighting = true, RemakeNotInDuty = true;
+    /// <summary> Minutes between two of them. </summary>
+    public int RemakeWait;
+    public DateTime LastRemake;
+    /// <summary> Below this, the piece stays destroyed. 0 is never. </summary>
+    public int RemakeFails;
+    /// <summary> In percent of normal. </summary>
+    public int RemakeSpeed = 100, RemakeTime = 100;
     /// <summary> Sewing uses up thread, which is earned with quests. </summary>
     public bool NeedThread;
     /// <summary> A thread is only good for one rip instead of everything torn on a piece. </summary>

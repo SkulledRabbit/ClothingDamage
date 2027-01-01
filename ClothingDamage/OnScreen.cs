@@ -53,7 +53,7 @@ public sealed partial class InfoBar
                 if (!locked && ImGui.IsWindowHovered())
                 {
                     ImGui.BeginTooltip();
-                    ImGui.TextUnformatted("Drag to move, or pull the corner to resize.\nThen turn on \"Click through\" in the Status tab");
+                    ImGui.TextUnformatted("Drag to move, or pull the corner to resize.\nThen turn on \"Click through\" in Settings, On screen");
                     ImGui.EndTooltip();
                 }
             }

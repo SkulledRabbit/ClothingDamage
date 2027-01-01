@@ -1,3 +1,4 @@
+using Dalamud.Interface;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Textures;
@@ -27,6 +28,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IGameGui Gui { get; private set; } = null!;
     [PluginService] internal static IDtrBar Bar { get; private set; } = null!;
     [PluginService] internal static ITextureProvider Textures { get; private set; } = null!;
+    [PluginService] internal static IPlayerState Player { get; private set; } = null!;
     [PluginService] internal static IKeyState Keys { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
@@ -45,12 +47,13 @@ public sealed class Plugin : IDalamudPlugin
         var config = Interface.GetPluginConfig() as Config ?? Config.FromOldName(Interface.ConfigFile) ?? new Config();
         config.Fill();
         var game = new Game(Interface, Objects, Data, Log);
-        _destroyer = new Destroyer(config, game, new Moodles(Interface, Objects, Log), Framework, Objects, Client, Condition, Log, Interface.GetPluginConfigDirectory());
+        _destroyer = new Destroyer(config, game, new Moodles(Interface, Objects, Log), Framework, Objects, Client, Condition, Log, Interface.GetPluginConfigDirectory(), () => Player.ContentId);
         _errands = new Errands(config, _destroyer, Framework, Objects, Client, Duty, Fates, Aetherytes, Data, Gui, Chat, Log, () => Interface.SavePluginConfig(config));
         _ipc = new Ipc(Interface, config, _destroyer, _errands, Framework, Log);
         _figure = new Figure(_destroyer, (w, h, p) => Textures.CreateFromRaw(RawImageSpecification.Rgba32(w, h), p, "Clothing Damage picture"), Log);
         _settings = new SettingsWindow(config, _destroyer, _errands, _figure, game, Data, Textures, () => Interface.SavePluginConfig(config), _pedal = new Pedal(Keys, Framework));
         _windows.AddWindow(_settings);
+        Style.Icons = () => UiBuilder.IconFont;
         _bar = new InfoBar(config, _destroyer, Bar, Framework, Client, Log, () => Gui.GetAddonByName("_DTR") is { IsNull: false } d && d.Scale > 0 ? d.Scale : 1,
             _settings.Toggle);
         Interface.UiBuilder.Draw += _windows.Draw;

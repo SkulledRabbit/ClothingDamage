@@ -1,12 +1,14 @@
 # Changelog
 
-## 0.10.6.0
-- **Server info bar.** Turn on **Show my gear in the server info bar** in the **Status** tab for an entry with the condition of your worst piece. Click it to open the window.
+## 0.10.7.0
+- **Server info bar.** Turn on **Show my gear in the server info bar** for an entry with the condition of your worst piece. Click it to open the window.
 - Point at the entry for a small figure and the condition of every piece. You choose what the entry and the colours follow: how much material is left, item durability, or whichever is lower.
 - **Figure on screen.** The figure can also appear on screen by itself when all of your gear, or any single piece, gets below a percentage you set. Place and resize it, then turn on **Click through**.
 - **Repair rips above 100% durability.** Items you repaired yourself can be at up to 199%, and the game won't repair them again until they're below 100%. If only repairing the item fixes your gear, a button next to the game's repair window now repairs the rips of such pieces.
-- **Remake destroyed gear.** A destroyed piece can no longer be sewn rip by rip. Lay out its parts on the table, then sew them like on a sewing machine: the needle stays in place, and you turn the cloth beneath it with the mouse or with Space, A and D. Seams that don't hold come back as rips. It uses 3 threads if you need thread, and you can change that or turn the game off.
-- **Fewer rips for smaller gear.** Turn it on in the **Damage** tab, and the number of rips that destroys a piece depends on how much the piece covers. A robe takes all of them, a few straps only a handful.
+- **Remake destroyed gear.** A destroyed piece can no longer be sewn rip by rip. Lay out its parts on the table, then sew them like on a sewing machine: the needle stays in place, and you turn the cloth beneath it with the mouse or with Space, A and D. Seams that don't hold come back as rips. It uses 3 threads if you need thread, and you can change that or turn the game off. At first it only works in towns and outposts. You choose where and when it's possible, how hard it is, and whether a poor result can fail.
+- **Torn gear stays torn** when you log out or close the game, for each character. Turn on **When I log out or close the game** if you'd rather start fresh.
+- **New settings.** They now have one tab with groups, explanations and a search.
+- **Fewer rips for smaller gear.** Turn it on in **When gear rips**, and the number of rips that destroys a piece depends on how much the piece covers. A robe takes all of them, a few straps only a handful.
 - **Rips to destroy a piece** goes up to 100, and gear lasts closer to the number you set when that number is high.
 
 ## 0.9.4.0

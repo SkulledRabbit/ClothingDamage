@@ -119,6 +119,9 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
         if (Enumerable.Range(0, 5).Any(Gone))
         {
             Title("Destroyed");
+            var why = errands.WhyNotRemake();
+            if (why != null)
+                Say(why, Warn);
             for (var i = 0; i < 5; ++i)
             {
                 if (!Gone(i))
@@ -127,7 +130,7 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
                 ImGui.AlignTextToFramePadding();
                 ImGui.TextUnformatted(Game.SlotNames[i]);
                 ImGui.SameLine(66 * U);
-                using (ImRaii.Disabled(!errands.CanRemake(i) || destroyer.Slots[i].Rips.Any(destroyer.Closing)))
+                using (ImRaii.Disabled(why != null || !errands.CanRemake(i) || destroyer.Slots[i].Rips.Any(destroyer.Closing)))
                     if (Main("Remake", new Vector2(-1, 0)))
                         StartRemake(i);
                 Tip(errands.Cut(i) ? "Lay out the parts and sew them together" : $"Lay out the parts and sew them together.\nUses {Errands.Spools(config.RemakeThread)}. You have {config.Thread}");
@@ -170,7 +173,7 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
         Tip($"Every quest you finish gives one back, up to {swaps.Most}.\nAll of them come back at the daily reset, in {(wait.TotalHours >= 1 ? $"{(int)wait.TotalHours} h {wait.Minutes} min" : $"{Math.Max(1, wait.Minutes)} min")}");
         if (config.Quests.Count == 0)
         {
-            Say("No quests right now. Choose which ones you want in Gear and repair.");
+            Say("No quests right now. Choose which ones you want in Settings.");
             errands.Fill();
         }
         foreach (var q in config.Quests.ToArray())
@@ -231,13 +234,18 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
 
     private void StartRemake(int slot)
     {
-        if (!Gone(slot) || !errands.CanRemake(slot))
+        if (!Gone(slot) || !errands.CanRemake(slot) || errands.WhyNotRemake() != null)
             return;
-        (_remaking, _remake, _rip, _result, _told) = (destroyer.Slots[slot], new RemakeGame(slot, config.EasySewing, Random.Shared.Next(), config.SewByClick), null, "", false);
+        (_remaking, _remake, _rip, _result, _told) = (destroyer.Slots[slot], new RemakeGame(slot, config.EasySewing, Random.Shared.Next(), config.SewByClick, config.RemakeSpeed / 100f, config.RemakeTime / 100f), null, "", false);
     }
 
     private void PlayRemake(RemakeGame game)
     {
+        if (!game.Finished && errands.WhyNotRemake() is { } why)
+        {
+            (_remake, _result, _resultColor) = (null, $"{why} You can go on later without using more thread.", Warn);
+            return;
+        }
         ImGui.AlignTextToFramePadding();
         if (game.Finished)
         {
@@ -309,6 +317,13 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
     private void FinishRemake(RemakeGame game)
     {
         _told = true;
+        errands.Remade();
+        if (game.Quality < config.RemakeFails)
+        {
+            errands.Spoil(game.Slot);
+            (_resultColor, _result) = (Warn, $"{(game.RanOut ? "Out of time. " : "")}{game.Quality:0} of 100, and it takes {config.RemakeFails}. It fell apart, so the piece stays destroyed.");
+            return;
+        }
         var open = destroyer.Remake(game.Slot, game.Failed, SewingGame.Bonus(game.Quality, config.SewBest, config.SewWorst));
         var grade = SewingGame.GradeOf(game.Quality);
         _resultColor = open != null && grade >= Grade.Good ? Good : Warn;

@@ -26,6 +26,8 @@ public sealed class Rip
     public int Seed;
     /// <summary> Placed by hand or by another plugin. These don't count towards the number that destroys a piece. </summary>
     public bool Drawn;
+    /// <summary> Already paid for with thread, for sewing it up or for making the whole piece again. </summary>
+    public bool Threaded, Cut;
 }
 
 /// <summary> Signed distance to a rip. Negative means torn away. Growing a rip only ever lowers it. </summary>

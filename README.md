@@ -55,7 +55,7 @@ Optional:
 | `/clothingdamage repair` | Repair everything |
 | `/clothingdamage report` | Write technical details to `/xllog` |
 
-You can also open it from the server info bar, next to the clock: turn on **Show my gear in the server info bar** in the **Status** tab. The entry shows your worst piece, for example "Material 82%". Point at it for a small figure and two numbers for each piece: how much of its material is left, and the item's durability. **Follows** decides which of them the entry, the bars and the colours are about, or that it's always the lower one. Pieces turn yellow, then orange and red, and blink once they're destroyed or broken. Gear that is hidden or not worn is see-through on the figure.
+You can also open it from the server info bar, next to the clock: turn on **Show my gear in the server info bar** in **Settings**, **On screen**. The entry shows your worst piece, for example "Material 82%". Point at it for a small figure and two numbers for each piece: how much of its material is left, and the item's durability. **Based on** decides which of them the entry, the bars and the colours are about, or that it's always the lower one. Pieces turn yellow, then orange and red, and blink once they're destroyed or broken. Gear that is hidden or not worn is see-through on the figure.
 
 The figure can also appear on screen by itself when your gear gets low. Turn on **Show the figure on screen when my gear gets low**, and set how low all of your gear together or any single piece has to be. Drag it where you want it, pull its corner to resize it, then turn on **Click through**. From then on the mouse goes right through it, and it only appears when it should.
 
@@ -63,13 +63,20 @@ Slots are `head`, `body`, `hands`, `legs` and `feet`. Up to 20 rips can be added
 
 | Tab | What's in it |
 |---|---|
-| **Status** | How torn each piece is, buttons to rip and repair, and how many rips are pending and what they're waiting for. Also the entry in the server info bar and the figure on screen |
-| **Damage** | When rips happen: the default for everyone, and roles or jobs with their own settings |
-| **Gear and repair** | Which gear can be torn, kinds of rips, loose cloth, when a piece is destroyed, and what repairs it |
+| **Status** | How torn each piece is, buttons to rip and repair, and how many rips are pending and what they're waiting for |
 | **Draw tears** | Tear your gear yourself by drawing on it |
-| **Sewing** | Sew rips up in a small game. Only there with **Sew rips up by hand** turned on in **Gear and repair**. With **Requires thread**, your thread and quests are here too |
-| **Sharing** | Sharing through sync plugins |
+| **Sewing** | Sew rips up in a small game, and remake destroyed gear in a larger one. Only there with **Sew rips up by hand** turned on. With **Requires thread**, your thread and quests are here too |
+| **Settings** | Everything else, in groups on the left. The search at the top finds a setting by its name or description |
+
+| Settings | What's in it |
+|---|---|
+| **When gear rips** | The default for everyone, and roles or jobs with their own settings |
+| **How it rips** | Which gear can be torn, kinds of rips, loose cloth, and when a piece is destroyed |
+| **Automatic repairs** | What repairs your gear by itself |
+| **Sewing rips**, **Remaking gear**, **Thread and quests** | The sewing games and what they cost |
+| **On screen** | The entry in the server info bar and the figure on screen |
 | **Moodles** | Statuses that follow the damage |
+| **Sharing and plugins** | Sharing through sync plugins, and what other plugins may do |
 
 ## How it works
 
@@ -107,7 +114,7 @@ The default step is 25% of maximum health. Tanks lose far more health in total, 
 
 Each rip goes to a random worn piece from the slots you've allowed. Head is off by default. Larger pieces are picked more often: body counts four times and legs three times as much as head, hands or feet. Destroyed pieces are skipped.
 
-The kind of rip is random too, weighted by the sliders in **Gear and repair**. The defaults are 40% holes, 35% slashes and 25% claw marks.
+The kind of rip is random too, weighted by the sliders in **How it rips**. The defaults are 40% holes, 35% slashes and 25% claw marks.
 
 Rips wait until a change of clothes has finished loading. For a moment during a change, the game still shows the old model for the new gear, and tearing that would put the wrong outfit on you.
 
@@ -184,7 +191,7 @@ A piece is destroyed when less than a set share of its cloth is left (25% by def
 | Gloves | 0.12 m² | 10 | 16 |
 | A few straps | 0.04 m² | 4 | 7 |
 
-The **Damage** tab shows the numbers for what you're wearing. Rips are sized to match, so they look about the same on small and large gear.
+**When gear rips** shows the numbers for what you're wearing. Rips are sized to match, so they look about the same on small and large gear.
 
 Each set of gear also has rules about what it hides, such as a helmet hiding your hair. Destroyed gear gets the rules of ordinary clothes that hide nothing. Torn helmets keep their own rules except for the ones that hide your head, and torn gloves and boots all except those that hide sleeves and trouser legs.
 
@@ -198,11 +205,13 @@ Cutting and fitting run in the background to keep the game smooth.
 
 ### 10. Repairing
 
-Gear can be repaired when you change zone (on by default), enter a town, enter an outpost, repair the item, die, or some time after combat, and by hand at any time. Healing can take back one rip at a time.
+Gear can be repaired when you change zone (on by default), enter a town, enter an outpost, repair the item, die, log out, or some time after combat, and by hand at any time. Healing can take back one rip at a time.
 
 Rips are always applied to the untouched original, so a healed piece looks exactly as it did before. Taking torn gear off doesn't repair it. In durability mode, only repairing the item, or the button and command, fixes a piece. Because the item is still damaged, a piece repaired as a whole tears again right away. Single rips you mend, sew or draw do stay that way until the item is repaired.
 
-Items you repair yourself go up to 199% durability, and the game won't repair them again until they're below 100%. So that torn gear doesn't have to wait for that, a **Repair rips** button appears next to the game's repair window when a torn piece is at 100% or more. It only repairs the rips and doesn't use any dark matter or gil. **Items at 100% or more** in the **Gear and repair** tab can also do it as soon as the window opens, or turn it off.
+**Torn gear stays torn** when you log out or close the game. For each character, the plugin saves the rips, how strong the seams are and which rips are already paid for with thread. About two seconds after you log in, the same holes are cut again. It also notices if an item was repaired in the meantime. Turn on **When I log out or close the game** to start fresh every time instead.
+
+Items you repair yourself go up to 199% durability, and the game won't repair them again until they're below 100%. So that torn gear doesn't have to wait for that, a **Repair rips** button appears next to the game's repair window when a torn piece is at 100% or more. It only repairs the rips and doesn't use any dark matter or gil. **Items at 100% or more** in **Automatic repairs** can also do it as soon as the window opens, or turn it off.
 
 Towns and outposts are both places where you get rested experience, which the game calls sanctuaries. It also marks what every zone is for: a sanctuary in the open world is an outpost, and any other, such as a city, an inn or a housing area, is a town. Revenant's Toll is therefore an outpost, because it's part of Mor Dhona.
 
@@ -211,7 +220,7 @@ Towns and outposts are both places where you get rested experience, which the ga
 This plugin sends nothing over the internet itself. Lightless Sync and Sundouleia share files they find in Penumbra's mod folder, so the torn models are kept there, in a folder called `ClothingDamage Files`. Penumbra may list it as **Clothing Damage (torn gear)**. There is nothing in it to enable.
 
 - Players see it if you're paired with them in one of those plugins. They don't need this one.
-- Every update uploads the changed pieces again, so there are at least 3 seconds between updates. You can change that in **Sharing**, or turn sharing off. Rips you add by hand don't wait for this.
+- Every update uploads the changed pieces again, so there are at least 3 seconds between updates. You can change that in **Sharing and plugins**, or turn sharing off. Rips you add by hand don't wait for this.
 - Files are deleted once they've been unused for a few minutes, or when the plugin next starts. File names tell game clients apart, so running two characters on one PC is fine.
 
 ### 12. Moodles
@@ -255,7 +264,7 @@ It's off until you turn it on. Choose a rip in the picture, and it's laid out fl
 
 A piece's strength is the average of its last four seams. A piece that is 50% stronger needs 50% more damage for each rip, and the other pieces are ripped as often as before. With **Health level reached**, the marks can't move, so some are skipped instead. With item durability, the piece follows its durability more slowly.
 
-Good seams last until the piece is destroyed, you log out, or the plugin restarts. Repairing the whole piece only takes away bad ones. None of this changes the item itself: its real durability stays as it is.
+Good seams last until the piece is destroyed. Repairing the whole piece only takes away bad ones. None of this changes the item itself: its real durability stays as it is.
 
 **Sew a random rip** picks one for you and starts right away.
 
@@ -274,13 +283,26 @@ While the sewing tab is in front and you're at this step, the plugin keeps those
 
 A stitch on the line is worth 100 points, and fewer the further off it is. If you lose the line altogether, that line starts over while the clock keeps running. One clock runs for everything from the first part you pick up.
 
-Your result is the average of all seams, and counts for the piece's strength like any other seam. Seams below 35 points don't hold, and each of those leaves one rip open, up to a third of the rips the piece had. However badly it goes, you always get the piece back. **Easy sewing** starts with every part the right way round, shows where they go, sews more slowly, helps around curves, forgives more, and has no clock. To sew destroyed gear rip by rip instead, turn off **Remake destroyed gear**.
+Your result is the average of all seams, and counts for the piece's strength like any other seam. Seams below 35 points don't hold, and each of those leaves one rip open, up to a third of the rips the piece had. However badly it goes, you always get the piece back, unless you set **Falls apart below**. **Easy sewing** starts with every part the right way round, shows where they go, sews more slowly, helps around curves, forgives more, and has no clock. To sew destroyed gear rip by rip instead, turn off **Remake destroyed gear**.
+
+**Remaking gear** in the settings has the rules for it:
+
+| Setting | At first | What it does |
+|---|---|---|
+| **Where** | Towns and outposts | Anywhere, towns and outposts, towns only, or only in an inn room, house or barracks |
+| **Not while fighting**, **Not during duties** | On | Leaving the right place or starting a fight ends the game. Going on later doesn't cost more thread |
+| **Rest in between** | None | Up to 3 hours until you can remake another piece |
+| **Thread for a piece** | 3 | Only with **Requires thread** |
+| **Falls apart below** | Never | With a worse result than this, the piece stays destroyed and the thread is lost |
+| **Sewing speed**, **Time limit** | 100% | How hard it is |
+
+Sewing up single rips works anywhere.
 
 ### 16. Thread and quests
 
 With **Requires thread** on, sewing uses up thread. One thread is good for every rip a piece has at that moment, or only for a single rip if you prefer. It's used with your first stitch, and stopping halfway doesn't cost another one.
 
-Remaking a destroyed piece uses 3 threads, however many rips it has, because that number depends on your settings. You can change it with **Remaking a piece uses**. It's used when you pick up the first part. Trying again is free, and so is sewing the rips that stay open.
+Remaking a destroyed piece uses 3 threads, however many rips it has, because that number depends on your settings. You can change it with **Thread for a piece**. It's used when you pick up the first part. Trying again is free, and so is sewing the rips that stay open.
 
 Three quests are on offer at a time, and all of them count at once. A finished one is replaced by another. You can swap a quest for a different one twice a day, and turn off kinds you don't like. Swaps come back at the game's daily reset (15:00 UTC), and every quest you finish gives one back, up to the limit. The limit can be set from 0 to 10.
 
@@ -303,7 +325,7 @@ Thread and quests are saved with the settings, so all of your characters share t
 | Reads | Writes |
 |---|---|
 | Your character's health, job, race, skeleton, worn gear and item durability. With thread turned on, also where you are, enemies fighting you, FATEs around you, finished duties and unlocked aetherytes | Torn models in Penumbra's mod folder, or in its own settings folder with sharing off |
-| Whether you're in combat, PvP or a sanctuary | Its settings |
+| Whether you're in combat, PvP or a sanctuary | Its settings, and for each character what is torn |
 | Space, A, D and the arrow keys while you sew parts together | The same keys, which the game sees as not pressed during that time |
 | Gear and body model files | Temporary Penumbra changes, and Moodles statuses if enabled |
 
@@ -367,7 +389,7 @@ On other systems, add `-p:DalamudLibPath=/path/to/dalamud/` with the slash at th
 
 | File | Contents |
 |---|---|
-| `Plugin.cs`, `SettingsWindow.cs`, `Config.cs` | Start-up, commands, settings |
+| `Plugin.cs`, `SettingsWindow.cs`, `SettingsPages.cs`, `Config.cs` | Start-up, commands, settings |
 | `SewingTab.cs`, `TearTab.cs`, `Figure.cs`, `Style.cs` | The sewing and drawing tabs, the picture in them, the look of the window |
 | `Errands.cs`, `Core/Quests.cs` | Thread, and the quests that earn it |
 | `InfoBar.cs`, `OnScreen.cs`, `Core/Person.cs`, `Core/Doll.cs` | The entry in the server info bar, its panel, and the figure on screen |
@@ -383,7 +405,8 @@ On other systems, add `-p:DalamudLibPath=/path/to/dalamud/` with the slash at th
 | `Core/Tear.cs`, `Core/Merge.cs` | Rip shapes, cutting, merging |
 | `Core/View.cs` | Drawing the picture of the gear, and finding what was clicked |
 | `Core/Stroke.cs` | Turning drawn lines into rips |
-| `Core/Sewing.cs`, `Core/Remake.cs` | The two sewing games, and how strong seams are |
+| `Core/Sewing.cs`, `Core/Remake.cs`, `Core/RemakeRules.cs` | The two sewing games, and how strong seams are |
+| `Core/Memory.cs` | Saving torn gear for the next time |
 | `Core/Loose.cs` | Finding cloth that would fall off |
 | `Core/Body.cs`, `Core/Garment.cs` | Fitting the body, putting a torn piece together |
 | `Core/Reshape.cs`, `Core/Joint.cs` | Converting the body between races, closing gaps at elbows and knees |

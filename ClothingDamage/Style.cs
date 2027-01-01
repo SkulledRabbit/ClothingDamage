@@ -47,8 +47,12 @@ public static class Style
 
     public static void Tip(string? text)
     {
-        if (text == null || !ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            return;
+        if (text != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            Hint(text);
+    }
+
+    public static void Hint(string text)
+    {
         ImGui.BeginTooltip();
         ImGui.PushTextWrapPos(340 * U);
         ImGui.TextUnformatted(text);
@@ -83,11 +87,45 @@ public static class Style
         var hot = ImGui.IsItemHovered();
         Tip(tip);
         var draw = ImGui.GetWindowDrawList();
-        var a = at + new Vector2(0, (high - size.Y) / 2);
-        draw.AddRectFilled(a, a + size, C(on ? Accent : hot ? FieldHot : Field), size.Y / 2);
-        draw.AddCircleFilled(a + new Vector2(on ? size.X - size.Y / 2 : size.Y / 2, size.Y / 2), size.Y / 2 - 3 * U, C(on ? Vector4.One : Dim));
+        Knob(draw, at + new Vector2(0, (high - size.Y) / 2), on, hot);
         draw.AddText(at + new Vector2(size.X + 8 * U, (high - text.Y) / 2), C(on ? Text : Dim), label.Split("##")[0]);
         return hit;
+    }
+
+    public static void Knob(ImDrawListPtr draw, Vector2 a, bool on, bool hot)
+    {
+        var size = new Vector2(34, 19) * U;
+        draw.AddRectFilled(a, a + size, C(on ? Accent : hot ? FieldHot : Field), size.Y / 2);
+        draw.AddCircleFilled(a + new Vector2(on ? size.X - size.Y / 2 : size.Y / 2, size.Y / 2), size.Y / 2 - 3 * U, C(on ? Vector4.One : Dim));
+    }
+
+    /// <summary> A title with a line behind it that goes all the way across. </summary>
+    public static void Section(string text)
+    {
+        // Not at the very top, where there is enough room already.
+        if (ImGui.GetCursorPosY() > 24 * U)
+            ImGui.Dummy(new Vector2(0, 5 * U));
+        var at = ImGui.GetCursorScreenPos();
+        var size = new Vector2(ImGui.GetContentRegionAvail().X, ImGui.GetTextLineHeight() + 6 * U);
+        var draw = ImGui.GetWindowDrawList();
+        draw.AddRectFilled(at, at + new Vector2(3 * U, size.Y), C(Accent), 1.5f * U);
+        draw.AddText(at + new Vector2(11 * U, 3 * U), C(Text), text);
+        var from = at + new Vector2(21 * U + ImGui.CalcTextSize(text).X, size.Y / 2);
+        draw.AddLine(from, at + new Vector2(size.X, size.Y / 2), C(FieldHot), 1);
+        ImGui.Dummy(size);
+    }
+
+    /// <summary> The font with icons, if there is one. </summary>
+    public static Func<ImFontPtr>? Icons;
+
+    public static void Icon(ImDrawListPtr draw, Dalamud.Interface.FontAwesomeIcon icon, Vector2 middle, Vector4 color)
+    {
+        if (Icons == null)
+            return;
+        ImGui.PushFont(Icons());
+        var text = ((char)icon).ToString();
+        draw.AddText(middle - ImGui.CalcTextSize(text) / 2, C(color), text);
+        ImGui.PopFont();
     }
 
     /// <summary> The one button that matters most. </summary>
