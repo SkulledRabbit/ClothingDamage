@@ -18,7 +18,11 @@ public sealed class Body
     private readonly Vector3[] _rest, _inward, _full, _normal;
     private readonly List<int> _tri = [];
     private readonly List<int>[] _near;
-    private readonly float[] _limit, _follow;
+    private readonly float[] _limit, _follow, _free;
+    private readonly Bvh _self;
+    private readonly (int Mesh, int Vertex)[] _source;
+    // How squeezed everything was when it was built last.
+    private float[] _now = [];
     private readonly bool[] _natural, _shown, _waist;
     private readonly Bvh _cloth;
     private readonly Dictionary<int, Vector3> _hold = [];
@@ -56,6 +60,7 @@ public sealed class Body
         List<Vector3> pts = [];
         List<bool> waist = [];
         List<string> part = [];
+        List<(int, int)> source = [];
         foreach (var m in body)
         {
             var names = m.Subs.Select(s => string.Join(",", s.Attributes.Where(Swapped.Contains).Order())).ToList();
@@ -67,6 +72,7 @@ public sealed class Body
                 {
                     index[Weld.Key(p)] = i = pts.Count;
                     pts.Add(p);
+                    source.Add((_map.Count, v));
                     waist.Add(m.Weights(v).Where(w => w.Bone < m.Bones.Count && WaistBones.Contains(m.Bones[w.Bone])).Sum(w => w.Weight) >= 0.5f);
                 }
                 map[v] = i;
@@ -83,6 +89,7 @@ public sealed class Body
         }
         _rest = [..pts];
         _waist = [..waist];
+        _source = [..source];
         var n = _rest.Length;
         Dictionary<(int, int), int> uses = [];
         Dictionary<(int, int), string> side = [];
@@ -138,7 +145,8 @@ public sealed class Body
         for (var k = 0; k < 25; ++k)
             broad = Enumerable.Range(0, n).Select(i => _near[i].Count == 0 ? broad[i] : 0.5f * broad[i] + 0.5f * Mean(broad, i)).ToArray();
         _inward = broad.Select(b => b.LengthSquared() > 1e-10f ? -Vector3.Normalize(b) : Vector3.UnitY).ToArray();
-        var self = new Bvh(_rest, _tri);
+        var self = _self = new Bvh(_rest, _tri);
+        _free = free;
         _limit = new float[n];
         for (var i = 0; i < n; ++i)
             // Never look past the far side of the limb this skin belongs to.
@@ -380,15 +388,57 @@ public sealed class Body
         return true;
     }
 
+    /// <summary> How this has moved near a point, and what moves it, as it was built last. Used for what lies beneath it. </summary>
+    /// <returns> Also how much that counts, which fades out away from it. Null if there is nothing near. </returns>
+    public (Vector3 Offset, List<(string Bone, float Weight)> Weights, float Share)? MovedAt(Vector3 p, Vector3 normal)
+    {
+        if (_self.Nearest(p, 0.05f) is not { } h || Vector3.Dot(h.Normal, normal) < 0.2f)
+            return null;
+        int a = _self.Triangles[3 * h.Triangle], b = _self.Triangles[3 * h.Triangle + 1], c = _self.Triangles[3 * h.Triangle + 2];
+        Vector3 pa = _rest[a], pb = _rest[b], pc = _rest[c];
+        var area = MathF.Max(Vector3.Cross(pb - pa, pc - pa).Length(), 1e-12f);
+        var offset = Vector3.Zero;
+        Dictionary<string, float> weights = [];
+        foreach (var (i, share) in new[]
+                 {
+                     (a, Vector3.Cross(pb - h.Point, pc - h.Point).Length() / area),
+                     (b, Vector3.Cross(pc - h.Point, pa - h.Point).Length() / area),
+                     (c, Vector3.Cross(pa - h.Point, pb - h.Point).Length() / area),
+                 })
+        {
+            offset += _full[i] * _now[i] * share;
+            var (m, v) = _source[i];
+            var cloth = _clothWeights.TryGetValue(i, out var cw) ? _follow[i] * _now[i] : 0;
+            foreach (var w in _meshes[m].Weights(v))
+                if (w.Bone < _meshes[m].Bones.Count)
+                    weights[_meshes[m].Bones[w.Bone]] = weights.GetValueOrDefault(_meshes[m].Bones[w.Bone]) + w.Weight * (1 - cloth) * share;
+            if (cloth > 0)
+                foreach (var (bone, w) in cw!)
+                    weights[bone] = weights.GetValueOrDefault(bone) + w * cloth * share;
+        }
+        return (offset, weights.OrderByDescending(w => w.Value).Take(8).Select(w => (w.Key, w.Value)).ToList(), Ease(Math.Clamp((0.05f - h.Distance) / 0.025f, 0, 1)));
+    }
+
     /// <summary> Finished skin meshes for the clothes that are left. </summary>
+    /// <param name="above"> A layer that was built already. What lies beneath it moves with it, so that both stay in order. </param>
     /// <param name="whole"> Leave out only what would stick out through clothes that are still there. </param>
-    public List<Mesh> Build(Bvh torn, float release, int margin = 2, float clip = 0.03f, bool whole = false)
+    public List<Mesh> Build(Bvh torn, float release, int margin = 2, float clip = 0.03f, bool whole = false, Body? above = null)
     {
         if (whole)
             (margin, clip) = (0, 0.1f);
         var n = _rest.Length;
-        var k = Release(torn, release);
-        var pos = Enumerable.Range(0, n).Select(i => _rest[i] + _full[i] * k[i]).ToArray();
+        var k = _now = Release(torn, release);
+        var off = Enumerable.Range(0, n).Select(i => _full[i] * k[i]).ToArray();
+        var with = new (List<(string, float)> Weights, float Share)[n];
+        if (above != null)
+            Parallel.For(0, n, i =>
+            {
+                if (_free[i] <= 0 || above.MovedAt(_rest[i], _normal[i]) is not { } m)
+                    return;
+                with[i] = (m.Weights, m.Share * _free[i]);
+                off[i] = Vector3.Lerp(off[i], m.Offset, with[i].Share);
+            });
+        var pos = Enumerable.Range(0, n).Select(i => _rest[i] + off[i]).ToArray();
         var normal = Normals(pos);
 
         // Faces pointing down close a top at the waist. Skin below them only sticks out.
@@ -403,6 +453,8 @@ public sealed class Body
         var hem = down.Count > 0 ? new Bvh(torn.Points, down) : null;
 
         var seen = new bool[n];
+        // Lies right beneath clothes that are still there.
+        var under = new bool[n];
         Parallel.For(0, n, i =>
         {
             Vector3 p = pos[i], d = normal[i];
@@ -411,7 +463,7 @@ public sealed class Body
             else if (torn.Cast(p + d * 2e-4f, -d, clip) is { } h && Vector3.Dot(h.Normal, d) > 0.2f)
                 seen[i] = false;
             else if (whole)
-                seen[i] = true;
+                (seen[i], under[i]) = (true, torn.Cast(p + d * 1e-4f, d, 0.03f) is { } o && Vector3.Dot(o.Normal, d) > 0.2f);
             // The outfit had skin here itself, so it isn't below the end of a top, only below a strap.
             else if (hem != null && _waist[i] && !_shown[i] && hem.Nearest(p, 0.05f) is { } q && q.Distance > 0 && Vector3.Dot(p - q.Point, q.Normal) > 0.9f * q.Distance)
                 seen[i] = false;
@@ -444,6 +496,8 @@ public sealed class Body
                 done[v] = true;
                 if (_follow[i] * k[i] > 0.01f && _clothWeights.TryGetValue(i, out var cw))
                     BlendWeights(m, v, cw, _follow[i] * k[i]);
+                if (with[i].Share > 0.01f)
+                    BlendWeights(m, v, with[i].Weights, with[i].Share);
             }
             var used = new bool[m.Count];
             foreach (var v in m.Tris)
@@ -454,12 +508,11 @@ public sealed class Body
                     continue;
                 var i = map[v];
                 Follow(v, i);
-                var off = _full[i] * k[i];
-                if (off.LengthSquared() < 1e-12f)
+                if (off[i].LengthSquared() < 1e-12f)
                     continue;
-                moved[v] = off;
-                m.SetPosition(v, m.Position(v) + off);
-                var s = Ease(Math.Clamp(off.Length() / 0.004f, 0, 1));
+                moved[v] = off[i];
+                m.SetPosition(v, m.Position(v) + off[i]);
+                var s = Ease(Math.Clamp(off[i].Length() / 0.004f, 0, 1));
                 if (s > 0.01f)
                     m.SetNormal(v, Vector3.Normalize(Vector3.Lerp(m.Normal(v), normal[i], s)));
             }
@@ -473,7 +526,12 @@ public sealed class Body
                         moved[vertex] = moved[v];
                         m.SetPosition(vertex, m.Position(vertex) + moved[v]);
                     }
-            m.Filter(t => seen[map[m.Tris[3 * t]]] || seen[map[m.Tris[3 * t + 1]]] || seen[map[m.Tris[3 * t + 2]]]);
+            m.Filter(t =>
+            {
+                int a = map[m.Tris[3 * t]], b = map[m.Tris[3 * t + 1]], c = map[m.Tris[3 * t + 2]];
+                // One corner out and the others beneath is a scrap that pokes through.
+                return whole && !(seen[a] && seen[b] && seen[c]) ? seen[a] && !under[a] || seen[b] && !under[b] || seen[c] && !under[c] : seen[a] || seen[b] || seen[c];
+            });
             if (m.TriCount > 0)
                 ret.Add(m);
         }

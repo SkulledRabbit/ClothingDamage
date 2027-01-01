@@ -24,6 +24,7 @@ public sealed partial class Garment
     private readonly List<Mesh> _cloth, _keptSkin;
     // Skin of the outfit that the installed body stands in for.
     private readonly List<Mesh> _replaced = [];
+    private readonly HashSet<string> _bodyKinds;
     private readonly Body? _body, _layer;
     // The layer beneath as it is without the gear on top.
     private readonly List<Mesh> _shell = [];
@@ -131,6 +132,7 @@ public sealed partial class Garment
         _left = new Bvh(p, t);
         var own = ownSkin.Count > 0 ? Surface(ownSkin, _sign) : null;
 
+        _bodyKinds = bare.SelectMany(b => b.Meshes).Select(m => Kind(m.Material)).ToHashSet();
         List<Mesh> skin = [], elsewhere = [], limbs = [];
         foreach (var (meshes, hidden) in bare)
             if (hidden == null)
@@ -145,8 +147,7 @@ public sealed partial class Garment
         // installed one would leave steps and gaps where the two meet.
         if (isTop || limbs.Count == 0)
         {
-            var installed = bare.SelectMany(b => b.Meshes).Select(m => Kind(m.Material)).ToHashSet();
-            if (ownSkin.Any(m => installed.Contains(Kind(m.Material))))
+            if (ownSkin.Any(m => _bodyKinds.Contains(Kind(m.Material))))
             {
                 painted.AddRange(ownSkin);
                 ownSkin.Clear();
@@ -220,7 +221,8 @@ public sealed partial class Garment
             m.Refine(0.02f);
         // Skin of the gear gets out of the way like the rest of the body, as long as it's the same one.
         skin = skin.Select(m => m.Clone()).ToList();
-        var bodies = skin.Select(m => Kind(m.Material)).ToHashSet();
+        // Also if it took the place of the whole body.
+        var bodies = skin.Select(m => Kind(m.Material)).Concat(_bodyKinds).ToHashSet();
         foreach (var m in _keptSkin.Where(m => bodies.Contains(Kind(m.Material))).ToList())
         {
             _keptSkin.Remove(m);
@@ -701,7 +703,8 @@ public sealed partial class Garment
                 catch (TooManyVertices) when (width > 0) { }
             }
         });
-        var skin = _body?.Build(_left, _settings.Release) ?? [];
+        var layer = _layer?.Build(_left, _settings.Release, whole: true) ?? [];
+        var skin = _body?.Build(_left, _settings.Release, above: _layer) ?? [];
         // Whatever skin the outfit showed has to stay in some form. Where the body turned out not to cover it, it comes back.
         if (_replaced.Count > 0)
         {
@@ -714,7 +717,7 @@ public sealed partial class Garment
             }
         }
         skin.AddRange(_joints.Select(j => j.Build(_left)).Where(m => m != null)!);
-        skin.AddRange(_layer?.Build(_left, _settings.Release, whole: true) ?? []);
+        skin.AddRange(layer);
         return Like([..skin, .._keptSkin, ..result.Where(m => m.TriCount > 0)]);
     }
 

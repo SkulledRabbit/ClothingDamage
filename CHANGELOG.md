@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.12.0
+- Fixed: with layers, the body could come through the layer beneath a large hole, mostly if that layer's own model shows some skin.
+- Fixed: scraps of a layer poked through parts of the gear that weren't torn.
+
 ## 0.11.11.0
 - **Open the window from the figure on screen.** Hold Ctrl and the mouse turns into a needle and thread. Click a piece to see it in the **Sewing** tab with its first rip chosen, or to open the **Status** tab if sewing is off. Works even with **Click through** on. Choose the keys and the mouse button in **Settings**, **On screen**, or turn it off.
 - **Gear is destroyed by** is a new setting in **How it rips**. With **Number of rips**, the new default, every rip counts the same, and the percentage of a piece counts down to 0%. **Cloth torn away** is how it was before: the percentage is the share of cloth left, and **Destroyed when** sets when the piece is gone.
