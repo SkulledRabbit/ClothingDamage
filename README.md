@@ -180,9 +180,14 @@ A mesh can have at most 65,535 vertices, and every rip adds some. When a mesh ge
 
 ### 8. Destroying a piece
 
-The percentage of a piece counts down to the point where it's destroyed. It follows the number of rips or the cloth they took away, whichever is further along, because cuts and claw marks hardly take away any. With 60 rips to destroy a piece, 3 rips leave about 95%.
+**Gear is destroyed by** in **How it rips** decides what destroys a piece, and what its percentage shows:
 
-A piece is destroyed when less than a set share of its cloth is left (25% by default), or when it has had clearly more rips than it should need. In durability mode, it's destroyed when it reaches the set number of rips. The default body model then takes its place.
+| Choice | A piece is destroyed | The percentage |
+|---|---|---|
+| **Number of rips** (default) | After **Rips to destroy a piece** | Counts down to 0%. Every rip counts the same. Tears you draw yourself don't count, unless hardly any cloth is left. With 60 rips to destroy a piece, 3 rips leave 95% |
+| **Cloth torn away** | When less than **Destroyed when** is left (25% by default), or when it has had clearly more rips than it should need | The share of cloth that is left. Large holes count for more, and cuts and claw marks hardly change it |
+
+With item durability, a piece is always destroyed when it reaches the set number of rips, too. The default body model then takes its place.
 
 **Fewer rips for smaller gear** makes that number depend on the piece, so that a few straps don't take as many as a robe. The plugin divides the space around the gear into cubes of 2 cm and counts those with cloth in them. That gives the area the piece covers, and unlike adding up all triangles, it doesn't count linings and thick armour several times. A piece of 1.4 square metres or more, such as a long coat, takes the full number. Smaller ones take fewer: `number × (area ÷ 1.4) ^ 0.75`, but at least 3.
 

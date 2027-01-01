@@ -10,6 +10,9 @@ public enum FullItems { Button, Open, Wait }
 /// <summary> What the entry in the server info bar and the figure follow. </summary>
 public enum BarShows { Clothing, Durability, Lower }
 
+/// <summary> What destroys a piece, and what its percentage is about: the number of rips, or how much cloth they took away. </summary>
+public enum DestroyedBy { Count, Area }
+
 /// <summary> Keys to hold while clicking. </summary>
 public enum Held { Off, Ctrl, Shift, Alt, CtrlShift, CtrlAlt, ShiftAlt, All }
 
@@ -42,6 +45,8 @@ public sealed class Config : IPluginConfiguration
     public bool RepairOnLogout;
     public int RepairAfterCombatSeconds;
     public bool AllowRedraw = true;
+    public DestroyedBy DestroyedBy;
+    /// <summary> The share of cloth that is left. Only when the area counts. </summary>
     public int DestroyedAtPercent = 25;
     public float SpringBack = 0.5f;
     public bool FlatHair;

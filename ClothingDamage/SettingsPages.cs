@@ -412,7 +412,8 @@ public sealed partial class SettingsWindow
         Slider("Show after", ref p.ShowAfter, 1, 30, p.ShowAfter == 1 ? "every rip" : "%d saved-up rips",
             "Saves rips up and shows them together, so your gear changes less often.\nAny left over appear when combat ends");
         Slider("Rips when I die", ref p.DeathRips, 0, 30, p.DeathRips == 0 ? "none" : "%d", "Added on top of the rips from the health you lost");
-        Slider("Rips to destroy a piece", ref p.RipsToDestroy, 1, 100, p.FitToSize ? "up to %d" : "about %d", "Rips are sized so a piece is gone after roughly this many");
+        Slider("Rips to destroy a piece", ref p.RipsToDestroy, 1, 100, p.FitToSize ? "up to %d" : _config.DestroyedBy is DestroyedBy.Area ? "about %d" : "%d",
+            _config.DestroyedBy is DestroyedBy.Area ? "Rips are sized so a piece is gone after roughly this many" : "A piece is gone after this many. The more it takes, the smaller the rips");
         FitToSize(p);
         Slider("Size of rips", ref p.SizeFactor, 0.4f, 2, "Above 1 destroys gear sooner");
         Check("Healing repairs gear", ref p.HealRepairs, "Counts health you actually regain, so overhealing doesn't count. Being raised doesn't either");
@@ -436,7 +437,14 @@ public sealed partial class SettingsWindow
         Slider("Slashes", ref mix.Slashes, 0, 100, $"{mix.Slashes * 100 / all}%%");
         Slider("Claw marks", ref mix.Claws, 0, 100, $"{mix.Claws * 100 / all}%%", "Three to five long scratches side by side.\nThey shrink on small pieces, and turn into a slash where there's no room");
         Heading("Falling apart");
-        Slider("Destroyed when", ref _config.DestroyedAtPercent, 5, 60, "%d%% is left", "The rest of the piece disappears at this point");
+        var by = (int)_config.DestroyedBy;
+        if (Pick("Gear is destroyed by", ref by, "Number of rips\0Cloth torn away\0", "What destroys a piece, and what its percentage shows.\nNumber of rips: every rip counts the same, up to Rips to destroy a piece in When gear rips. Tears you draw yourself don't count.\nCloth torn away: how much of the cloth is left, so large holes count for more than thin cuts"))
+        {
+            _config.DestroyedBy = (DestroyedBy)by;
+            _save();
+        }
+        if (_config.DestroyedBy is DestroyedBy.Area || Finding)
+            Slider("Destroyed when", ref _config.DestroyedAtPercent, 5, 60, "%d%% is left", "The rest of the piece disappears at this point. Only when cloth torn away counts");
         Check("Remove loose cloth", ref _config.DropLoose, "Cloth that was cut free on every side falls off, along with buckles and buttons on it.\nSleeves and trouser legs that were cut through stay, because they still go around you.\nApplies from the next rip");
         Heading("Fit");
         Slider("Body springs back", ref _config.SpringBack, 0, 1, "How easily skin returns to its natural shape under large rips. Applies after a repair");

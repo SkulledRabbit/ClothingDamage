@@ -50,14 +50,9 @@ public sealed class Profile
     /// <param name="covered"> See <see cref="Rips"/>. </param>
     public int RipsAt(float durability, float strength = 1, float? covered = null) => Math.Clamp((int)((1 - durability) / strength * Rips(covered) + 1e-3f), 0, Rips(covered));
 
-    /// <summary>
-    /// How far a piece is from being destroyed, from 1 to 0. Cuts and claw marks take away next to no cloth, so the number of
-    /// rips counts as well, whichever is further along. It only reaches 0 once the piece is really gone.
-    /// </summary>
-    /// <param name="rips"> Without those drawn by hand, for which only the cloth they take away counts. </param>
-    /// <param name="cloth"> The share of cloth that is left. </param>
-    public float Left(int rips, float? covered, float cloth, float destroyedAt)
-        => Math.Clamp(1 - MathF.Max((1 - cloth) / MathF.Max(0.01f, 1 - destroyedAt), rips / (float)Math.Max(1, Rips(covered))), 0.01f, 1);
+    /// <summary> How far a piece is from being destroyed by the number of its rips, from 1 to 0. It only reaches 0 once the piece is really gone. </summary>
+    /// <param name="rips"> Without those drawn by hand. </param>
+    public float Left(int rips, float? covered) => Math.Clamp(1 - rips / (float)Math.Max(1, Rips(covered)), 0.01f, 1);
 
     /// <summary> How many rips destroy a piece. </summary>
     /// <param name="covered"> The area it covers, if that is known. </param>

@@ -339,12 +339,20 @@ public sealed class Destroyer : IDisposable
     /// <summary> How much damage it takes to rip this piece, compared to normal. </summary>
     public float Strength(int slot) => _seams.Strength(slot, Slots[slot].Equipped);
 
-    /// <summary> How far what is showing in a slot is from being destroyed, from 1 to 0. Layers above and below it don't count. </summary>
-    public float Left(int slot)
-        => Slots[slot] is var s && s.Destroyed ? 0 : Profile.Left(s.Rips.Count(r => !r.Drawn), s.Covered ?? s.Garment?.Covered, s.Remaining, _config.DestroyedAtPercent / 100f);
+    private bool ByArea => _config.DestroyedBy is DestroyedBy.Area;
+
+    /// <summary> How much is left of what is showing in a slot, from 1 to 0. Layers above and below it don't count. </summary>
+    /// <param name="scaled"> Reach 0 at the point where the piece is destroyed. By the number of rips, it always does. </param>
+    public float Left(int slot, bool scaled = false)
+    {
+        var s = Slots[slot];
+        return s.Destroyed ? 0 : !ByArea ? Profile.Left(s.Rips.Count(r => !r.Drawn), s.Covered ?? s.Garment?.Covered)
+            : scaled ? Math.Clamp(1 - (1 - s.Remaining) / (1 - _config.DestroyedAtPercent / 100f), 0.01f, 1) : s.Remaining;
+    }
 
     /// <summary> How much of a piece is left, from 1 to 0, or null if there is nothing that could be torn. </summary>
-    public float? Cloth(int slot)
+    /// <param name="scaled"> Reach 0 at the point where the piece is destroyed. </param>
+    public float? Cloth(int slot, bool scaled = false)
     {
         var s = Slots[slot];
         // Down to the last layer, which can be small clothes that don't count as gear.
@@ -352,7 +360,7 @@ public sealed class Destroyer : IDisposable
             return 0;
         if ((s.Equipped & 0xFFFF) == 0 || s.Problem != null)
             return null;
-        var left = Left(slot);
+        var left = Left(slot, scaled);
         // With layers, it's how much of all of them together.
         return Layers?.Depth(slot) is (var now, > 1 and var of) ? now >= of ? 0 : (of - 1 - now + left) / of : left;
     }
@@ -635,7 +643,7 @@ public sealed class Destroyer : IDisposable
             return;
         }
         // A piece counts as fully torn at the point where it is destroyed, with everything beneath it.
-        var pieces = Slots.Select((s, i) => Cloth(i) is not { } left ? (Statuses.Piece?)null
+        var pieces = Slots.Select((s, i) => Cloth(i, true) is not { } left ? (Statuses.Piece?)null
             : new Statuses.Piece(Game.SlotNames[i], _config.Slots[i], s.Rips.Count == 0 && left >= 1 ? 0 : 1 - left, left <= 0, s.Rips.Count)).ToList();
         _moodles.Show(Statuses.Pick(_config.Messages, pieces, DefaultIcon));
     }
@@ -896,7 +904,8 @@ public sealed class Destroyer : IDisposable
         _lastBuild = DateTime.UtcNow;
         _making = plan.Values.Sum(w => w.Add.Count + w.Own.Count + w.Close.Count);
         var generation = _generation;
-        var destroyedAt = _config.DestroyedAtPercent / 100f;
+        // By the number of rips, this is only for how large they get.
+        var destroyedAt = ByArea ? _config.DestroyedAtPercent / 100f : 0.25f;
         var release = _config.SpringBack;
         var loose = _config.DropLoose;
         var seed = _rng.Next();
@@ -997,10 +1006,12 @@ public sealed class Destroyer : IDisposable
             // Durability has to match exactly. Otherwise a few extra rips are allowed, because the last bits can be stubborn.
             // Measured before for durability, because the target depends on it. It has to be the same number here.
             var planned = profile.Rips(slot.Covered ?? garment.Covered);
-            var most = work.Target != null ? planned : planned * 3 / 2 + 1;
-            // Those drawn by hand can be tiny, so only what is left counts for them.
+            var byArea = ByArea;
+            var most = work.Target != null || !byArea ? planned : planned * 3 / 2 + 1;
+            // Those drawn by hand can be tiny, and nothing should fall apart while drawing, so only what they take away counts.
             int Usual() => rips.Count(r => !r.Drawn);
-            bool Gone() => Usual() >= most || garment.Remaining <= destroyedAt;
+            // By the number of rips, the area only matters once there is hardly anything left to rip.
+            bool Gone() => Usual() >= most || garment.Remaining <= (byArea ? destroyedAt : 0.03f);
 
             var closed = rips.RemoveAll(work.Close.Contains);
             garment.SetRips(rips);
