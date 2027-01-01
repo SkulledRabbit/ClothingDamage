@@ -13,6 +13,8 @@ namespace ClothingDamage;
 public sealed class RepairButton(Config config, Destroyer destroyer, Func<(Vector2 At, Vector2 Size)?> window, Func<int, bool> full)
 {
     private bool _open;
+    private int _frame;
+    private List<(int Slot, uint Equipped, ushort Race)> _stored = [];
 
     /// <summary> Torn pieces that only repairing the item would fix, while the game says there is nothing to repair. </summary>
     private List<int> Waiting()
@@ -29,12 +31,22 @@ public sealed class RepairButton(Config config, Destroyer destroyer, Func<(Vecto
         if (config.FullItems is FullItems.Open && !opened)
             return;
         var waiting = Waiting();
-        if (waiting.Count == 0)
+        // Looking through everything the player has isn't needed in every frame.
+        if (opened || ++_frame % 30 == 0)
+            _stored = config.RepairWithItem ? destroyer.StoredFull() : [];
+        if (waiting.Count + _stored.Count == 0)
             return;
         if (config.FullItems is FullItems.Open)
-            waiting.ForEach(destroyer.RepairSlot);
+            Repair(waiting);
         else
             Show(game.At, game.Size, waiting);
+    }
+
+    private void Repair(List<int> waiting)
+    {
+        waiting.ForEach(destroyer.RepairSlot);
+        _stored.ForEach(destroyer.RepairStored);
+        _stored = [];
     }
 
     private void Show(Vector2 at, Vector2 size, List<int> waiting)
@@ -60,9 +72,9 @@ public sealed class RepairButton(Config config, Destroyer destroyer, Func<(Vecto
                 Tip("These items are at 100% durability or more, so the game can't repair them yet.\nThis only repairs their rips, and costs nothing");
                 ImGui.SameLine();
                 ImGui.AlignTextToFramePadding();
-                ImGui.TextColored(Dim, string.Join(", ", waiting.Select(i => Game.SlotNames[i])));
+                ImGui.TextColored(Dim, string.Join(", ", waiting.Select(i => Game.SlotNames[i]).Concat(_stored.Count > 0 ? [$"{_stored.Count} not worn"] : [])));
                 if (clicked)
-                    waiting.ForEach(destroyer.RepairSlot);
+                    Repair(waiting);
             }
             ImGui.End();
             ImGui.PopStyleVar();

@@ -460,7 +460,7 @@ public sealed partial class SettingsWindow
         Check("When I log out or close the game", ref _config.RepairOnLogout, "When off, torn gear is saved for each character and is still torn the next time you play");
         Slider("After combat", ref _config.RepairAfterCombatSeconds, 0, 600, _config.RepairAfterCombatSeconds == 0 ? "never" : "%d seconds later");
         Heading("Repair a piece");
-        Check("When I repair the item", ref _config.RepairWithItem, "Repairing an item at a mender or with dark matter fixes that piece");
+        Check("When I repair the item", ref _config.RepairWithItem, "Repairing an item at a mender or with dark matter fixes that piece, even if you're not wearing it.\nFor gear you're not wearing, the item has to be in your armoury chest or inventory");
         if (Open(_config.RepairWithItem || _destroyer.FollowsItems))
         {
             ImGui.Indent();
@@ -571,7 +571,7 @@ public sealed partial class SettingsWindow
     private void OnScreen()
     {
         var shows = (int)_config.BarShows;
-        if (Pick("Based on", ref shows, "How much material is left\0Item durability\0Whichever is lower\0", "What the numbers and colours below are about"))
+        if (Pick("Based on", ref shows, "How much clothing is left\0Item durability\0Whichever is lower\0", "What the numbers and colours below are about"))
         {
             _config.BarShows = (BarShows)shows;
             _save();

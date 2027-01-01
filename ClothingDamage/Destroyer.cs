@@ -32,6 +32,9 @@ public sealed class Destroyer : IDisposable
         // Its rips are from the last time the game ran, so the torn model has to be made again.
         public bool Restore;
         public int Tries;
+        // The item it belongs to and how durable that was, also above 100%. This is how a repair is noticed while it isn't worn.
+        public uint Item;
+        public float Condition;
     }
 
     // Torn gloves show the sleeves inside them, and torn boots the trouser legs. For that the piece beneath is tucked in
@@ -52,6 +55,8 @@ public sealed class Destroyer : IDisposable
     private readonly Random _rng = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly Func<ulong> _character;
+    private readonly Func<int, uint, float?> _lowest = Game.Lowest;
+    private readonly (uint Item, int Times)[] _same = new (uint, int)[5];
     private readonly string _folder;
     // Whose gear this is. 0 until the character is there and what was saved for it is loaded.
     private ulong _who;
@@ -161,7 +166,7 @@ public sealed class Destroyer : IDisposable
             }
             var m = Memory.Read(File.ReadAllBytes(file));
             foreach (var p in m.Pieces.Where(p => p.Rips.Count > 0))
-                _wardrobe[(p.Slot, p.Equipped, p.Race)] = new Slot { Equipped = p.Equipped, Rips = p.Rips, Destroyed = p.Destroyed, Remaining = p.Remaining, Covered = p.Covered, Restore = true };
+                _wardrobe[(p.Slot, p.Equipped, p.Race)] = new Slot { Equipped = p.Equipped, Rips = p.Rips, Destroyed = p.Destroyed, Remaining = p.Remaining, Covered = p.Covered, Restore = true, Item = p.Item, Condition = p.Condition };
             foreach (var (slot, gear, bonus) in m.Seams)
                 foreach (var b in bonus)
                     _seams.Add(slot, gear, b);
@@ -202,7 +207,7 @@ public sealed class Destroyer : IDisposable
             var all = _wardrobe.Select(w => (w.Key.Slot, w.Key.Equipped, w.Key.Race, Piece: w.Value)).Concat(Slots.Select((s, i) => (Slot: i, s.Equipped, Race: _race, Piece: s)));
             foreach (var (slot, gear, race, s) in all)
                 if (s.Rips.Count > 0)
-                    m.Pieces.Add(new Memory.Piece(slot, gear, race, s.Destroyed, s.Remaining, s.Covered, s.Rips));
+                    m.Pieces.Add(new Memory.Piece(slot, gear, race, s.Destroyed, s.Remaining, s.Covered, s.Rips, s.Item, s.Condition));
             m.Seams.AddRange(_seams.All);
             m.Offsets.AddRange(_offset.Where(o => o.Value != 0).Select(o => (o.Key.Item1, o.Key.Item2, o.Value)));
             _worn.CopyTo(m.Worn, 0);
@@ -418,6 +423,8 @@ public sealed class Destroyer : IDisposable
             // Not before the gear from last time is back, or a repair in the meantime would go unnoticed.
             if (_seen && _frame % 15 == 0)
                 WatchDurability();
+            if (_seen && _frame % 60 == 30)
+                WatchStored();
             if (!Game.Ready(player.Address))
             {
                 _changed = DateTime.UtcNow;
@@ -503,9 +510,44 @@ public sealed class Destroyer : IDisposable
             repaired |= now is { } after && _worn[i] is { } earlier && after.Item == earlier.Item && after.Durability > earlier.Durability + 0.001f;
             if (now != null)
                 _worn[i] = now;
+            // While changing clothes, the new item can be there before its looks. So only believe what stays.
+            var item = Game.Condition(i);
+            _same[i] = item is { } it && it.Item == _same[i].Item ? (it.Item, _same[i].Times + 1) : (item?.Item ?? 0, 0);
+            if (item is { } sure && _same[i].Times >= 5)
+                (Slots[i].Item, Slots[i].Condition) = sure;
         }
         if (repaired)
             ItemRepaired?.Invoke();
+    }
+
+    /// <summary> Torn gear that isn't worn right now. </summary>
+    public IEnumerable<(int Slot, uint Equipped, ushort Race)> Stored => _wardrobe.Where(w => w.Value.Rips.Count > 0).Select(w => w.Key);
+
+    /// <summary> Those of them that the game has nothing to repair on, because the item is at 100% or more. </summary>
+    public List<(int Slot, uint Equipped, ushort Race)> StoredFull() => Stored.Where(k => _lowest(k.Slot, _wardrobe[k].Item) >= 1).ToList();
+
+    /// <summary> Notice when an item is repaired that isn't worn, such as the gear of another job. </summary>
+    private void WatchStored()
+    {
+        foreach (var k in Stored.ToList())
+        {
+            var s = _wardrobe[k];
+            if (_lowest(k.Slot, s.Item) is not { } now)
+                continue;
+            if (_config.RepairWithItem && now > s.Condition + 0.001f)
+                RepairStored(k);
+            else
+                s.Condition = MathF.Min(s.Condition, now);
+        }
+    }
+
+    public void RepairStored((int Slot, uint Equipped, ushort Race) k)
+    {
+        if (!_wardrobe.Remove(k))
+            return;
+        _offset.Remove((k.Slot, k.Equipped));
+        _seams.Repaired(k.Slot, k.Equipped);
+        Keep();
     }
 
     private void WatchSanctuary()

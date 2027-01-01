@@ -131,6 +131,11 @@ public sealed partial class SettingsWindow : Window
             ImGui.TextColored(strength > 1 ? Good : Warn, $"{strength - 1:+0%;-0%}");
             Tip("How much more or less damage it takes to rip this piece, from sewing");
         }
+        if (_destroyer.Stored.GroupBy(k => k.Slot).OrderBy(g => g.Key).Select(g => $"{Game.SlotNames[g.Key].ToLowerInvariant()}{(g.Count() > 1 ? $" ({g.Count()})" : "")}").ToList() is { Count: > 0 } stored)
+        {
+            Say($"Also torn, but not worn right now: {string.Join(", ", stored)}");
+            Tip("Other outfits and jobs. They're still torn when you put them on again");
+        }
         Title("By hand");
         if (ImGui.Button("Random rip"))
             _destroyer.AddRips(1, byHand: true);

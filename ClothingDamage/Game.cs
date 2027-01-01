@@ -215,11 +215,33 @@ public sealed partial class Game(IDalamudPluginInterface pi, IObjectTable object
     /// <summary> Durability of the item worn in a slot from 0 to 1, and which item it is. </summary>
     public static (uint Item, float Durability)? Durability(int slot) => Condition(slot) is { } c ? (c.Item, Math.Min(1, c.Durability)) : null;
 
+    private static readonly InventoryType[] Chests = [InventoryType.ArmoryHead, InventoryType.ArmoryBody, InventoryType.ArmoryHands, InventoryType.ArmoryLegs, InventoryType.ArmoryFeets];
+    private static readonly InventoryType[] Bags = [InventoryType.Inventory1, InventoryType.Inventory2, InventoryType.Inventory3, InventoryType.Inventory4, InventoryType.EquippedItems];
+
+    /// <summary> Durability of an item the player has with them, worn or not. If there are several of it, the most damaged one counts. Null if it isn't there. </summary>
+    public static unsafe float? Lowest(int slot, uint item)
+    {
+        var m = InventoryManager.Instance();
+        if (m == null || item == 0)
+            return null;
+        float? least = null;
+        foreach (var type in Bags.Prepend(Chests[slot]))
+        {
+            var c = m->GetInventoryContainer(type);
+            if (c == null || !c->IsLoaded)
+                continue;
+            for (var i = 0; i < c->Size; ++i)
+                if (c->GetInventorySlot(i) is var x && x != null && x->ItemId == item)
+                    least = MathF.Min(least ?? float.MaxValue, x->Condition / 30000f);
+        }
+        return least;
+    }
+
     /// <summary> At 100% or more, the game has nothing to repair. </summary>
     public static bool Full(int slot) => Condition(slot) is { Durability: >= 1 };
 
     /// <summary> Up to 1.99, because items can be repaired beyond 100%. </summary>
-    private static unsafe (uint Item, float Durability)? Condition(int slot)
+    public static unsafe (uint Item, float Durability)? Condition(int slot)
     {
         var m = InventoryManager.Instance();
         var c = m == null ? null : m->GetInventoryContainer(InventoryType.EquippedItems);

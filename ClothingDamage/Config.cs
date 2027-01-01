@@ -8,7 +8,7 @@ namespace ClothingDamage;
 public enum FullItems { Button, Open, Wait }
 
 /// <summary> What the entry in the server info bar and the figure follow. </summary>
-public enum BarShows { Material, Durability, Lower }
+public enum BarShows { Clothing, Durability, Lower }
 
 public enum Role { Tank, Healer, Melee, PhysicalRanged, Caster, CraftingGathering }
 

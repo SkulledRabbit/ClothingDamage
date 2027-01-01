@@ -55,7 +55,7 @@ Optional:
 | `/clothingdamage repair` | Repair everything |
 | `/clothingdamage report` | Write technical details to `/xllog` |
 
-You can also open it from the server info bar, next to the clock: turn on **Show my gear in the server info bar** in **Settings**, **On screen**. The entry shows your worst piece, for example "Material 82%". Point at it for a small figure and two numbers for each piece: how much of its material is left, and the item's durability. **Based on** decides which of them the entry, the bars and the colours are about, or that it's always the lower one. Pieces turn yellow, then orange and red, and blink once they're destroyed or broken. Gear that is hidden or not worn is see-through on the figure.
+You can also open it from the server info bar, next to the clock: turn on **Show my gear in the server info bar** in **Settings**, **On screen**. The entry shows your worst piece, for example "Clothing 82%". Point at it for a small figure and two numbers for each piece: how much of its clothing is left, and the item's durability. **Based on** decides which of them the entry, the bars and the colours are about, or that it's always the lower one. Pieces turn yellow, then orange and red, and blink once they're destroyed or broken. Gear that is hidden or not worn is see-through on the figure.
 
 The figure can also appear on screen by itself when your gear gets low. Turn on **Show the figure on screen when my gear gets low**, and set how low all of your gear together or any single piece has to be. Drag it where you want it, pull its corner to resize it, then turn on **Click through**. From then on the mouse goes right through it, and it only appears when it should.
 
@@ -211,7 +211,9 @@ Rips are always applied to the untouched original, so a healed piece looks exact
 
 **Torn gear stays torn** when you log out or close the game. For each character, the plugin saves the rips, how strong the seams are and which rips are already paid for with thread. About two seconds after you log in, the same holes are cut again. It also notices if an item was repaired in the meantime. Turn on **When I log out or close the game** to start fresh every time instead.
 
-Items you repair yourself go up to 199% durability, and the game won't repair them again until they're below 100%. So that torn gear doesn't have to wait for that, a **Repair rips** button appears next to the game's repair window when a torn piece is at 100% or more. It only repairs the rips and doesn't use any dark matter or gil. **Items at 100% or more** in **Automatic repairs** can also do it as soon as the window opens, or turn it off.
+With **When I repair the item**, this also works for gear you're not wearing, such as the set of another job. The plugin remembers which item each torn piece belongs to, and looks for it in your armoury chest and inventory. If you have the same item twice, both have to be repaired. Gear in a retainer or saddlebag is only noticed once you take it out.
+
+Items you repair yourself go up to 199% durability, and the game won't repair them again until they're below 100%. So that torn gear doesn't have to wait for that, a **Repair rips** button appears next to the game's repair window when a torn piece is at 100% or more, worn or not. It only repairs the rips and doesn't use any dark matter or gil. **Items at 100% or more** in **Automatic repairs** can also do it as soon as the window opens, or turn it off.
 
 Towns and outposts are both places where you get rested experience, which the game calls sanctuaries. It also marks what every zone is for: a sanctuary in the open world is an outpost, and any other, such as a city, an inn or a housing area, is a town. Revenant's Toll is therefore an outpost, because it's part of Mor Dhona.
 

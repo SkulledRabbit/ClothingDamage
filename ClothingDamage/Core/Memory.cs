@@ -5,7 +5,7 @@ namespace ClothingDamage.Core;
 /// <summary> Everything about a character's torn gear that should still be there after logging out or closing the game. </summary>
 public sealed class Memory
 {
-    public sealed record Piece(int Slot, uint Equipped, ushort Race, bool Destroyed, float Remaining, float? Covered, List<Rip> Rips);
+    public sealed record Piece(int Slot, uint Equipped, ushort Race, bool Destroyed, float Remaining, float? Covered, List<Rip> Rips, uint Item = 0, float Condition = 0);
 
     public readonly List<Piece> Pieces = [];
     public readonly List<(int Slot, uint Gear, float[] Bonus)> Seams = [];
@@ -14,7 +14,7 @@ public sealed class Memory
     public readonly (uint Item, float Durability)?[] Worn = new (uint, float)?[5];
 
     private const uint Mark = 0x52544443; // "CDTR"
-    private const int Version = 1, Most = 20000;
+    private const int Version = 2, Most = 20000;
 
     public byte[] Write()
     {
@@ -31,6 +31,8 @@ public sealed class Memory
             w.Write(p.Destroyed);
             w.Write(p.Remaining);
             w.Write(p.Covered ?? -1);
+            w.Write(p.Item);
+            w.Write(p.Condition);
             w.Write(p.Rips.Count);
             foreach (var r in p.Rips)
             {
@@ -96,12 +98,14 @@ public sealed class Memory
 
         try
         {
-            if (r.ReadUInt32() != Mark || r.ReadInt32() != Version)
+            // The first version didn't know which item a piece belongs to.
+            if (r.ReadUInt32() != Mark || r.ReadInt32() is var version && version is not (1 or Version))
                 throw new InvalidDataException("Not written by this version");
             var m = new Memory();
             for (var n = Count(); n > 0; --n)
             {
                 var (slot, gear, race, gone, left, covered) = (Slot(), r.ReadUInt32(), r.ReadUInt16(), r.ReadBoolean(), Number(), Number());
+                var (item, condition) = version > 1 ? (r.ReadUInt32(), Number()) : (0, 0);
                 List<Rip> rips = [];
                 for (var k = Count(); k > 0; --k)
                 {
@@ -115,7 +119,7 @@ public sealed class Memory
                     (rip.Path, rip.More) = (lines[0], lines.Skip(1).ToList());
                     rips.Add(rip);
                 }
-                m.Pieces.Add(new Piece(slot, gear, race, gone, Math.Clamp(left, 0, 1), covered < 0 ? null : covered, rips));
+                m.Pieces.Add(new Piece(slot, gear, race, gone, Math.Clamp(left, 0, 1), covered < 0 ? null : covered, rips, item, condition));
             }
             for (var n = Count(); n > 0; --n)
                 m.Seams.Add((Slot(), r.ReadUInt32(), Enumerable.Range(0, Count()).Select(_ => Number()).ToArray()));

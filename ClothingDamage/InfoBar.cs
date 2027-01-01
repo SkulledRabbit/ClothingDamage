@@ -70,7 +70,7 @@ public sealed partial class InfoBar : IDisposable
         var what = _config.BarShows;
         // Say which of the two it is.
         if (what is BarShows.Lower)
-            what = Worst(BarShows.Durability) is { } d && (Worst(BarShows.Material) is not { } m || d < m) ? BarShows.Durability : BarShows.Material;
+            what = Worst(BarShows.Durability) is { } d && (Worst(BarShows.Clothing) is not { } m || d < m) ? BarShows.Durability : BarShows.Clothing;
         return Worst(what) is { } worst ? $"{what} {Percent(worst)}" : "Clothing Damage";
     }
 
@@ -87,7 +87,7 @@ public sealed partial class InfoBar : IDisposable
         return what switch
         {
             BarShows.Durability => item,
-            BarShows.Material   => cloth,
+            BarShows.Clothing   => cloth,
             _                   => item is { } a && cloth is { } b ? MathF.Min(a, b) : item ?? cloth,
         };
     }
@@ -148,8 +148,8 @@ public sealed partial class InfoBar : IDisposable
         DrawFigure(draw, at + new Vector2(pad), tall);
 
         // What the player chose comes first, with bars and colours. The other is there to compare, and stays plain.
-        var second = _config.BarShows is BarShows.Durability ? BarShows.Material : BarShows.Durability;
-        var first = _config.BarShows is BarShows.Durability ? BarShows.Durability : BarShows.Material;
+        var second = _config.BarShows is BarShows.Durability ? BarShows.Clothing : BarShows.Durability;
+        var first = _config.BarShows is BarShows.Durability ? BarShows.Durability : BarShows.Clothing;
         float names = at.X + pad + wide + 16 * U, left = names + 58 * U, right = at.X + size.X - pad, bar = 116 * U;
         var row = (size.Y - 2 * pad) / 6;
         var text = ImGui.GetTextLineHeight();
@@ -171,8 +171,8 @@ public sealed partial class InfoBar : IDisposable
         => draw.AddText(new Vector2(x - ImGui.CalcTextSize(text).X, y), C(color), text);
 
     private string Text(int slot, BarShows what)
-        => what is BarShows.Material && _destroyer.Slots[slot].Destroyed ? "destroyed"
-            : what is BarShows.Material && Hidden(slot) ? "hidden"
+        => what is BarShows.Clothing && _destroyer.Slots[slot].Destroyed ? "destroyed"
+            : what is BarShows.Clothing && Hidden(slot) ? "hidden"
             : Value(slot, what, false) is { } v ? Percent(v) : "-";
 
     /// <summary> Something is equipped here, but the character doesn't show it, so there is nothing to tear either. </summary>
