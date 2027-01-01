@@ -56,7 +56,8 @@ public sealed class Dresser(IDalamudPluginInterface pi, IObjectTable objects, ID
         {
             // Once: if the player changes gear or job, Glamourer shows the new gear by itself.
             const ulong once = 1;
-            return pi.GetIpcSubscriber<int, byte, ulong, IReadOnlyList<byte>, uint, ulong, int>("Glamourer.SetItem.V3").InvokeFunc(me.ObjectIndex, GlamourerSlot[slot], item, dyes, 0, once) switch
+            // A list and not an array, because Dalamud turns arrays of bytes into text on the way to another plugin.
+            return pi.GetIpcSubscriber<int, byte, ulong, IReadOnlyList<byte>, uint, ulong, int>("Glamourer.SetItem.V3").InvokeFunc(me.ObjectIndex, GlamourerSlot[slot], item, dyes.ToList(), 0, once) switch
             {
                 0 or 1 => null,
                 5      => "Glamourer can't put that item in this slot.",
@@ -67,7 +68,7 @@ public sealed class Dresser(IDalamudPluginInterface pi, IObjectTable objects, ID
         catch (Exception e)
         {
             log.Warning(e, "Glamourer didn't change the gear");
-            return "Glamourer didn't answer. Is it up to date?";
+            return $"Glamourer couldn't be reached: {e.Message.Split('\n')[0]}";
         }
     }
 
@@ -114,7 +115,7 @@ public sealed class Dresser(IDalamudPluginInterface pi, IObjectTable objects, ID
         catch (Exception e)
         {
             log.Warning(e, "Could not turn on the mods of a layer");
-            wrong = "Penumbra didn't answer. Is it up to date?";
+            wrong = $"Penumbra couldn't be reached: {e.Message.Split('\n')[0]}";
         }
         return wrong;
     }

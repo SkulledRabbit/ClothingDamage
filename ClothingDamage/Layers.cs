@@ -281,6 +281,9 @@ public sealed class Layers(Config config, Destroyer destroyer, IDresser dresser,
         UseMods();
     }
 
+    public string Report()
+        => $"Layers: {string.Join(", ", Enumerable.Range(0, 5).Select(i => $"{Game.SlotNames[i]} {Depth(i).Now} of {Depth(i).Of}{(_on[i] is { } s ? $" (layer {s.Level + 1}, e{s.Key & 0xFFFF:D4} for e{s.Top.Equipped & 0xFFFF:D4}{(s.Trying ? ", trying on" : "")}{(s.Seen ? "" : ", not seen yet")})" : "")}"))}, problem: {(Problem.Length > 0 ? Problem : "none")}";
+
     /// <summary> The plugin is being turned off. </summary>
     public void Stop()
     {

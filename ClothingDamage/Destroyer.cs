@@ -1237,6 +1237,8 @@ public sealed class Destroyer : IDisposable
             if (s.Garment != null)
                 lines.Add($"    {s.Garment.Parts}");
         }
+        if (_config.UseLayers && Layers != null)
+            lines.Add(Layers.Report());
         return string.Join("\n", lines);
     }
 
