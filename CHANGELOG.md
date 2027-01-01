@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.11.8.0
+- **Open the window from the figure on screen.** Hold Ctrl and click the figure to open the **Status** tab, even with **Click through** on. Choose the keys and the mouse button in **Settings**, **On screen**, or turn it off.
+
 ## 0.11.7.0
 - **Seconds between updates** for sync plugins is now 30 at first, and can be set from 10 to 180. If you still had the old 3 seconds, it changes to 30. Turn sharing off to see rips right away.
 

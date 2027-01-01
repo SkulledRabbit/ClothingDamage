@@ -15,6 +15,23 @@ public sealed partial class InfoBar
         return all.Count > 0 && (all.Average() * 100 < _config.OnScreenTotal || all.Min() * 100 < _config.OnScreenPiece);
     }
 
+    /// <summary> Whether exactly the keys that open the window are held. </summary>
+    private bool Holding()
+    {
+        var io = ImGui.GetIO();
+        return _config.OnScreenKeys is not Held.Off && _config.OnScreenKeys == (io.KeyCtrl, io.KeyShift, io.KeyAlt) switch
+        {
+            (true, false, false) => Held.Ctrl,
+            (false, true, false) => Held.Shift,
+            (false, false, true) => Held.Alt,
+            (true, true, false)  => Held.CtrlShift,
+            (true, false, true)  => Held.CtrlAlt,
+            (false, true, true)  => Held.ShiftAlt,
+            (true, true, true)   => Held.All,
+            _                    => Held.Off,
+        };
+    }
+
     private void DrawOnScreen()
     {
         // While it isn't locked it's always there, so that it can be placed.
@@ -40,8 +57,12 @@ public sealed partial class InfoBar
             ImGui.PushStyleVar(ImGuiStyleVar.WindowMinSize, new Vector2(36, 70) * U);
             var flags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoDocking
               | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoBringToFrontOnFocus;
+            // The mouse only goes through as long as the keys aren't held, or the click would end up in the game.
+            var holding = Holding();
             if (locked)
-                flags |= ImGuiWindowFlags.NoInputs | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoBackground;
+                flags |= ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoBackground | (holding ? 0 : ImGuiWindowFlags.NoInputs);
+            else if (holding)
+                flags |= ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize;
             if (ImGui.Begin("###ClothingDamageFigure", flags))
             {
                 var at = ImGui.GetWindowPos();
@@ -50,7 +71,13 @@ public sealed partial class InfoBar
                 var tall = MathF.Min(room.Y - 8 * U, (room.X - 8 * U) * Person.Size.Y / Person.Size.X);
                 var wide = tall * Person.Size.X / Person.Size.Y;
                 DrawFigure(ImGui.GetWindowDrawList(), at + (room - new Vector2(wide, tall)) / 2, tall, true);
-                if (!locked && ImGui.IsWindowHovered())
+                if (holding && ImGui.IsWindowHovered())
+                {
+                    ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                    if (ImGui.IsMouseClicked((ImGuiMouseButton)Math.Clamp(_config.OnScreenButton, 0, 2)))
+                        _status();
+                }
+                else if (!locked && ImGui.IsWindowHovered())
                 {
                     ImGui.BeginTooltip();
                     ImGui.TextUnformatted("Drag to move, or pull the corner to resize.\nThen turn on \"Click through\" in Settings, On screen");

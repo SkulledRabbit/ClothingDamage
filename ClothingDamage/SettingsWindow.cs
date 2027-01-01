@@ -46,6 +46,13 @@ public sealed partial class SettingsWindow : Window
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(620, 480), MaximumSize = new Vector2(2000, 1800) };
     }
 
+    /// <summary> Open the window on its first tab, or bring it there. </summary>
+    public void OpenStatus()
+    {
+        (IsOpen, _tab) = (true, Tab.Status);
+        BringToFront();
+    }
+
     private enum Tab { Status, Tears, Sewing, Settings, Layers }
 
     public override void OnClose()

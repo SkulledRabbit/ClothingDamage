@@ -600,6 +600,15 @@ public sealed partial class SettingsWindow
             Slider("All gear below", ref _config.OnScreenTotal, 0, 100, _config.OnScreenTotal == 0 ? "off" : "%d%%", "When the figure appears: the average of everything you're wearing");
             Slider("Any piece below", ref _config.OnScreenPiece, 0, 100, _config.OnScreenPiece == 0 ? "off" : "%d%%", "When the figure appears: any single piece. Either of these two is enough");
             Check("Click through", ref _config.OnScreenLocked, "Turn this on once the figure is where you want it. The mouse then goes right through it, and it only appears when your gear is low");
+            var keys = (int)_config.OnScreenKeys;
+            if (Pick("Hold to open the window", ref keys, "Off\0Ctrl\0Shift\0Alt\0Ctrl + Shift\0Ctrl + Alt\0Shift + Alt\0Ctrl + Shift + Alt\0", "Hold this and click the figure to open the Status tab. Also works with Click through"))
+            {
+                _config.OnScreenKeys = (Held)keys;
+                _save();
+            }
+            if (_config.OnScreenKeys is not Held.Off || Finding)
+                if (Pick("Mouse button for it", ref _config.OnScreenButton, "Left click\0Right click\0Middle click\0"))
+                    _save();
             if (!_config.OnScreenLocked)
                 Wrapped("The figure is on screen now. Drag it where you want it, pull its corner to resize it, then turn on Click through.");
             ImGui.Unindent();

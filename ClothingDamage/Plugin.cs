@@ -58,7 +58,7 @@ public sealed class Plugin : IDalamudPlugin
         _windows.AddWindow(_settings);
         Style.Icons = () => UiBuilder.IconFont;
         _bar = new InfoBar(config, _destroyer, Bar, Framework, Client, Log, () => Gui.GetAddonByName("_DTR") is { IsNull: false } d && d.Scale > 0 ? d.Scale : 1,
-            _settings.Toggle);
+            _settings.Toggle, _settings.OpenStatus);
         Interface.UiBuilder.Draw += _windows.Draw;
         _repair = new RepairButton(config, _destroyer, () => Gui.GetAddonByName("Repair") is { IsNull: false, IsReady: true, IsVisible: true } r
             ? (ImGui.GetMainViewport().Pos + r.Position, r.ScaledSize) : null, Game.Full);

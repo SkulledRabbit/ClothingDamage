@@ -10,6 +10,9 @@ public enum FullItems { Button, Open, Wait }
 /// <summary> What the entry in the server info bar and the figure follow. </summary>
 public enum BarShows { Clothing, Durability, Lower }
 
+/// <summary> Keys to hold while clicking. </summary>
+public enum Held { Off, Ctrl, Shift, Alt, CtrlShift, CtrlAlt, ShiftAlt, All }
+
 public enum Role { Tank, Healer, Melee, PhysicalRanged, Caster, CraftingGathering }
 
 /// <summary> A status shown once this much of the gear, or of one piece, is torn. </summary>
@@ -110,6 +113,9 @@ public sealed class Config : IPluginConfiguration
     public bool OnScreenLocked;
     /// <summary> In percent, for the average of all pieces and for each single one. 0 is never. </summary>
     public int OnScreenTotal = 60, OnScreenPiece = 40;
+    /// <summary> Clicking the figure with these opens the window. The button is 0 for left, 1 for right and 2 for the middle. </summary>
+    public Held OnScreenKeys = Held.Ctrl;
+    public int OnScreenButton;
     /// <summary> Let other plugins tear and repair gear. </summary>
     public bool AllowPlugins = true;
 
