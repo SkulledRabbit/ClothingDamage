@@ -27,6 +27,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IGameGui Gui { get; private set; } = null!;
     [PluginService] internal static IDtrBar Bar { get; private set; } = null!;
     [PluginService] internal static ITextureProvider Textures { get; private set; } = null!;
+    [PluginService] internal static IKeyState Keys { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
     private readonly WindowSystem _windows = new("ClothingDamage");
@@ -36,6 +37,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly Ipc _ipc;
     private readonly Errands _errands;
     private readonly InfoBar _bar;
+    private readonly Pedal _pedal;
     private readonly RepairButton _repair;
 
     public Plugin()
@@ -47,7 +49,7 @@ public sealed class Plugin : IDalamudPlugin
         _errands = new Errands(config, _destroyer, Framework, Objects, Client, Duty, Fates, Aetherytes, Data, Gui, Chat, Log, () => Interface.SavePluginConfig(config));
         _ipc = new Ipc(Interface, config, _destroyer, _errands, Framework, Log);
         _figure = new Figure(_destroyer, (w, h, p) => Textures.CreateFromRaw(RawImageSpecification.Rgba32(w, h), p, "Clothing Damage picture"), Log);
-        _settings = new SettingsWindow(config, _destroyer, _errands, _figure, game, Data, Textures, () => Interface.SavePluginConfig(config));
+        _settings = new SettingsWindow(config, _destroyer, _errands, _figure, game, Data, Textures, () => Interface.SavePluginConfig(config), _pedal = new Pedal(Keys, Framework));
         _windows.AddWindow(_settings);
         _bar = new InfoBar(config, _destroyer, Bar, Framework, Client, Log, () => Gui.GetAddonByName("_DTR") is { IsNull: false } d && d.Scale > 0 ? d.Scale : 1,
             _settings.Toggle);
@@ -97,6 +99,7 @@ public sealed class Plugin : IDalamudPlugin
         Interface.UiBuilder.OpenConfigUi -= _settings.Toggle;
         Interface.UiBuilder.OpenMainUi -= _settings.Toggle;
         _windows.RemoveAllWindows();
+        _pedal.Dispose();
         _ipc.Dispose();
         _errands.Dispose();
         _figure.Dispose();

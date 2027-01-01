@@ -7,7 +7,7 @@ using static ClothingDamage.Style;
 namespace ClothingDamage;
 
 /// <summary> Pick a rip on the picture, then sew it up. </summary>
-public sealed class SewingTab(Config config, Destroyer destroyer, Errands errands, Figure figure, Action save)
+public sealed class SewingTab(Config config, Destroyer destroyer, Errands errands, Figure figure, Action save, Func<(float Turn, bool Sew)>? keys = null)
 {
     private static readonly (int?, string)[] Views = [(null, "All"), (0, "Head"), (1, "Body"), (2, "Hands"), (3, "Legs"), (4, "Feet")];
     private static readonly string[] Praise = ["Poor", "Rough", "Good", "Flawless"];
@@ -17,6 +17,7 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
     private SewingGame? _game;
     private RemakeGame? _remake;
     private Destroyer.Slot? _remaking;
+    private bool _gripping;
     private string _result = "";
     private Vector4 _resultColor;
     private bool _back;
@@ -232,7 +233,7 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
     {
         if (!Gone(slot) || !errands.CanRemake(slot))
             return;
-        (_remaking, _remake, _rip, _result, _told) = (destroyer.Slots[slot], new RemakeGame(slot, config.EasySewing, Random.Shared.Next()), null, "", false);
+        (_remaking, _remake, _rip, _result, _told) = (destroyer.Slots[slot], new RemakeGame(slot, config.EasySewing, Random.Shared.Next(), config.SewByClick), null, "", false);
     }
 
     private void PlayRemake(RemakeGame game)
@@ -250,7 +251,7 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
         }
         else
         {
-            ImGui.TextUnformatted(game.Laying ? $"{Game.SlotNames[game.Slot]}: part {game.Placed + 1} of {game.Pattern.Parts.Count}" : $"{Game.SlotNames[game.Slot]}: seam {game.Seam + 1} of {game.Pattern.Seams.Count}");
+            ImGui.TextUnformatted(game.Laying ? $"{Game.SlotNames[game.Slot]}: part {game.Placed + 1} of {game.Pattern.Parts.Count}" : $"{Game.SlotNames[game.Slot]}: seam {game.Route + 1} of {game.Pattern.Routes.Count}{(game.Now is { } now ? $", {now:0}%" : "")}");
             if (game.Left is { } left)
             {
                 ImGui.SameLine(200 * U);
@@ -273,16 +274,23 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
         var over = ImGui.IsItemHovered();
         var io = ImGui.GetIO();
         var turn = over || ImGui.IsItemActive() ? Math.Sign(io.MouseWheel) + (ImGui.IsMouseClicked(ImGuiMouseButton.Right) ? 1 : 0) : 0;
-        game.Step(io.DeltaTime, size, io.MousePos - at, ImGui.IsItemActivated(), ImGui.IsItemActive(), turn);
-        if (!game.Laying && !game.Finished && over)
-            ImGui.SetMouseCursor(ImGuiMouseCursor.None);
+        // The right button only counts if it went down on the table.
+        if (ImGui.IsMouseClicked(ImGuiMouseButton.Right))
+            _gripping = over;
+        _gripping &= ImGui.IsMouseDown(ImGuiMouseButton.Right);
+        if (!game.Laying)
+            turn = over ? Math.Sign(io.MouseWheel) : 0;
+        var (push, pedal) = !game.Laying && !game.Finished && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && keys != null ? keys() : default;
+        game.Step(io.DeltaTime, size, new Hands(io.MousePos - at, ImGui.IsItemActivated(), ImGui.IsItemActive(), _gripping, turn, push, pedal));
+        if (!game.Finished && over)
+            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
         // Only looking at it is free.
         if (game.Started)
             errands.UseForRemake(game.Slot);
         var draw = ImGui.GetWindowDrawList();
         draw.PushClipRect(at, at + size, true);
         game.Draw(new ImPaint(draw, at), size, Frame.Tint(game.Slot), over || ImGui.IsItemActive());
-        if (game.Last is { Ago: < 1 } last && !game.Finished)
+        if (game.Last is { Ago: < 1 } last && !game.Finished && !game.Laying)
         {
             var text = last.Score >= 88 ? "Perfect seam!" : last.Score >= 65 ? "Good seam" : last.Score >= 35 ? "Loose seam" : "That won't hold";
             draw.AddText(at + new Vector2((size.X - ImGui.CalcTextSize(text).X) / 2, 16 * U - last.Ago * 12 * U), C(SewingGame.Color(last.Score) with { W = 1 - last.Ago }), text);
@@ -292,9 +300,10 @@ public sealed class SewingTab(Config config, Destroyer destroyer, Errands errand
             FinishRemake(game);
 
         ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(game.Twisted ? Warn : Dim, game.Finished ? "" : game.Twisted ? "That's the right place, but it's turned the wrong way. Scroll to turn it."
+        ImGui.TextColored(game.Twisted || game.Snagged ? Warn : Dim, game.Finished ? "" : game.Twisted ? "That's the right place, but it's turned the wrong way. Scroll to turn it."
             : game.Laying ? config.EasySewing ? "Drag every part to where it belongs." : "Drag every part to where it belongs. Scroll or right-click to turn it. The clock starts when you pick one up."
-            : "Hold the button on the ring and follow the chalk line. Let go to rest.");
+            : game.Snagged ? "You lost the line, so this seam starts again."
+            : $"{(config.SewByClick ? "Click to start and stop, and move the mouse" : "Hold the left button to sew, and drag")} to turn the cloth. Right button: only turn. Keys: Space, A and D.");
     }
 
     private void FinishRemake(RemakeGame game)

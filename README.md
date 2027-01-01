@@ -262,9 +262,19 @@ Good seams last until the piece is destroyed, you log out, or the plugin restart
 **Remaking destroyed gear.** A destroyed piece has nothing left to sew up, so it has to be made again in a harder game:
 
 1. **Lay it out.** The piece is cut into 5 to 8 parts that lie around the table. Drag each one to where it belongs on the outline, and turn it with the mouse wheel or a right click.
-2. **Sew it.** Hold the button on the ring and follow the chalk line. The cloth feeds itself, a little faster with every seam. You can let go to rest, but one clock runs for everything from the first part you pick up.
+2. **Sew it.** This works like a sewing machine: the needle stays where it is and pulls the cloth through at an even speed, and you turn the cloth to keep the line beneath the needle. Each line runs over several seams, with corners in between. Stop and turn there, just like with real cloth.
 
-Your result is the average of all seams, and counts for the piece's strength like any other seam. Seams below 35 points don't hold, and each of those leaves one rip open, up to a third of the rips the piece had. However badly it goes, you always get the piece back. **Easy sewing** starts with every part the right way round, shows where they go, and has no clock. To sew destroyed gear rip by rip instead, turn off **Remake destroyed gear**.
+| To | Mouse | Keys |
+|---|---|---|
+| Sew | Hold the left button, or click once to start and once to stop with **Click to start and stop** | Space |
+| Turn the cloth | Drag it around the needle while sewing | A and D, or the left and right arrows |
+| Turn without sewing | Drag with the right button, or use the wheel | A and D without Space |
+
+While the sewing tab is in front and you're at this step, the plugin keeps those keys from the game, so your character doesn't jump or walk off.
+
+A stitch on the line is worth 100 points, and fewer the further off it is. If you lose the line altogether, that line starts over while the clock keeps running. One clock runs for everything from the first part you pick up.
+
+Your result is the average of all seams, and counts for the piece's strength like any other seam. Seams below 35 points don't hold, and each of those leaves one rip open, up to a third of the rips the piece had. However badly it goes, you always get the piece back. **Easy sewing** starts with every part the right way round, shows where they go, sews more slowly, helps around curves, forgives more, and has no clock. To sew destroyed gear rip by rip instead, turn off **Remake destroyed gear**.
 
 ### 16. Thread and quests
 
@@ -294,6 +304,7 @@ Thread and quests are saved with the settings, so all of your characters share t
 |---|---|
 | Your character's health, job, race, skeleton, worn gear and item durability. With thread turned on, also where you are, enemies fighting you, FATEs around you, finished duties and unlocked aetherytes | Torn models in Penumbra's mod folder, or in its own settings folder with sharing off |
 | Whether you're in combat, PvP or a sanctuary | Its settings |
+| Space, A, D and the arrow keys while you sew parts together | The same keys, which the game sees as not pressed during that time |
 | Gear and body model files | Temporary Penumbra changes, and Moodles statuses if enabled |
 
 It makes no web requests, sends nothing to the game's servers and presses no buttons for you.
@@ -361,6 +372,7 @@ On other systems, add `-p:DalamudLibPath=/path/to/dalamud/` with the slash at th
 | `Errands.cs`, `Core/Quests.cs` | Thread, and the quests that earn it |
 | `InfoBar.cs`, `OnScreen.cs`, `Core/Person.cs`, `Core/Doll.cs` | The entry in the server info bar, its panel, and the figure on screen |
 | `Core/Size.cs` | How much a piece of gear covers |
+| `Pedal.cs` | The keys for sewing |
 | `RepairButton.cs` | The button next to the game's repair window |
 | `Ipc.cs` | What other plugins can ask for |
 | `Destroyer.cs` | Turns damage into rips and keeps the character up to date |

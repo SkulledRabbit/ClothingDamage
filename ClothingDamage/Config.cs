@@ -59,6 +59,8 @@ public sealed class Config : IPluginConfiguration
     /// <summary> Rips can be sewn up by hand, and how well that goes changes how much the piece can take. </summary>
     public bool Sewing;
     public bool EasySewing;
+    /// <summary> Start and stop with a click each, so that no button has to be held. </summary>
+    public bool SewByClick;
     /// <summary> The most a seam can add to or take away from what a piece can take, in percent. </summary>
     public int SewBest = 50, SewWorst = 25;
     /// <summary> Destroyed pieces can't be sewn rip by rip, and have to be made again in a harder game. </summary>

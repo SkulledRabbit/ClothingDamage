@@ -28,7 +28,7 @@ public sealed class SettingsWindow : Window
     private readonly TearTab _tears;
     private Tab _tab;
 
-    public SettingsWindow(Config config, Destroyer destroyer, Errands errands, Figure figure, Game game, IDataManager data, ITextureProvider textures, System.Action save)
+    public SettingsWindow(Config config, Destroyer destroyer, Errands errands, Figure figure, Game game, IDataManager data, ITextureProvider textures, System.Action save, Pedal pedal)
         : base("Clothing Damage###ClothingDamage", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
         (_config, _destroyer, _game, _textures, _save) = (config, destroyer, game, textures, save);
@@ -38,7 +38,7 @@ public sealed class SettingsWindow : Window
         destroyer.DefaultIcon = data.GetExcelSheet<Status>().FirstOrDefault(s => s.Icon > 0 && s.StatusCategory == 2).Icon;
         _jobs = data.GetExcelSheet<ClassJob>().Where(j => j.RowId > 0 && j.Abbreviation.ToString().Length > 0)
             .Select(j => (j.RowId, j.Abbreviation.ToString(), Destroyer.RoleOf(j))).OrderBy(j => j.Item3).ThenBy(j => j.Item2).ToList();
-        (_sewing, _tears) = (new SewingTab(config, destroyer, errands, figure, save), new TearTab(config, destroyer, figure, save));
+        (_sewing, _tears) = (new SewingTab(config, destroyer, errands, figure, save, pedal.Read), new TearTab(config, destroyer, figure, save));
         Size = new Vector2(820, 720);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(620, 480), MaximumSize = new Vector2(2000, 1800) };
@@ -512,7 +512,13 @@ public sealed class SettingsWindow : Window
             Check("Easy sewing", ref _config.EasySewing, "Larger marks, fewer stitches, no clock, and the cloth holds still");
             Slider("Best seam", ref _config.SewBest, 0, 200, "%d%% harder to rip");
             Slider("Worst seam", ref _config.SewWorst, 0, 75, "%d%% easier to rip");
-            Check("Remake destroyed gear", ref _config.Remake, "A destroyed piece can't be sewn rip by rip. Instead you lay out its parts and sew them together, which is harder.\nSeams that don't hold come back as rips");
+            Check("Remake destroyed gear", ref _config.Remake, "A destroyed piece can't be sewn rip by rip. Instead you lay out its parts and sew them together, which is harder.\nYou turn the cloth beneath the needle, with the mouse or with Space, A and D. Seams that don't hold come back as rips");
+            if (_config.Remake)
+            {
+                ImGui.Indent();
+                Check("Click to start and stop", ref _config.SewByClick, "While sewing the parts together, click once to start and once to stop, so you don't have to hold the button");
+                ImGui.Unindent();
+            }
             Check("Requires thread", ref _config.NeedThread, "Sewing uses up thread. Earn more with the quests in the Sewing tab, or by repairing your items");
             if (_config.NeedThread)
             {
