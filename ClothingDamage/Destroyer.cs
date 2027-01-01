@@ -318,6 +318,7 @@ public sealed class Destroyer : IDisposable
         {
             var rest = s.Rips.OrderBy(Size).Take(open).ToList();
             Revive(slot, rest);
+            _byHand = true;
             _seams.Forget(slot, gear);
             _seams.Add(slot, gear, bonus);
             if (FollowsItems && _worn[slot] is { } at)

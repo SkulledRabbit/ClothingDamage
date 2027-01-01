@@ -689,7 +689,7 @@ public sealed partial class SettingsWindow
         Check("Let sync plugins share my torn gear", ref _config.Share, "Players you're paired with in Lightless Sync or Sundouleia can see your torn gear. Applies from the next rip");
         if (Open(_config.Share))
         {
-            Slider("Seconds between updates", ref _config.ShareSeconds, 0.75f, 30, "Every update uploads the pieces that changed.\nRips that happen in between are added together at the next update", "%.1f");
+            Slider("Seconds between updates", ref _config.ShareSeconds, Config.LeastShareSeconds, Config.MostShareSeconds, "Every update uploads the pieces that changed.\nRips that happen in between are added together at the next update, for you as well. Rips you add or sew by hand don't wait", "%.0f s");
             if (!Finding)
             {
                 var found = _game.SyncPlugins;

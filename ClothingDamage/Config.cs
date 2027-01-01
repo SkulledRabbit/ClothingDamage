@@ -25,7 +25,7 @@ public sealed class Message
 [Serializable]
 public sealed class Config : IPluginConfiguration
 {
-    public int Version { get; set; } = 5;
+    public int Version { get; set; } = 6;
     public bool Enabled = true;
     public bool OnlyInCombat;
     public bool RepairOnZoneChange = true;
@@ -56,7 +56,8 @@ public sealed class Config : IPluginConfiguration
     public Dictionary<Role, Profile>? Roles;
     public bool UseMoodles;
     public bool Share = true;
-    public float ShareSeconds = 3;
+    public float ShareSeconds = 30;
+    public const float LeastShareSeconds = 10, MostShareSeconds = 180;
     public List<Message> Messages = [];
     /// <summary> Rips can be sewn up by hand, and how well that goes changes how much the piece can take. </summary>
     public bool Sewing;
@@ -186,6 +187,10 @@ public sealed class Config : IPluginConfiguration
                     l.Add(new Layer { Small = true });
                 l.ForEach(x => x.Solid = false);
             }
-        Version = 5;
+        // It used to be 3 seconds at first, and as low as 0.75.
+        if (Version < 6 && ShareSeconds == 3)
+            ShareSeconds = 30;
+        ShareSeconds = Math.Clamp(ShareSeconds, LeastShareSeconds, MostShareSeconds);
+        Version = 6;
     }
 }

@@ -238,7 +238,7 @@ Towns and outposts are both places where you get rested experience, which the ga
 This plugin sends nothing over the internet itself. Lightless Sync and Sundouleia share files they find in Penumbra's mod folder, so the torn models are kept there, in a folder called `ClothingDamage Files`. Penumbra may list it as **Clothing Damage (torn gear)**. There is nothing in it to enable.
 
 - Players see it if you're paired with them in one of those plugins. They don't need this one.
-- Every update uploads the changed pieces again, so there are at least 3 seconds between updates. You can change that in **Sharing and plugins**, or turn sharing off. Rips you add by hand don't wait for this.
+- Every update uploads the changed pieces again, so there are 30 seconds between updates. You can set 10 to 180 seconds in **Sharing and plugins**, or turn sharing off. Rips that happen in between appear together at the next update, for you as well. Rips you add or sew up by hand don't wait for this.
 - Files are deleted once they've been unused for a few minutes, or when the plugin next starts. File names tell game clients apart, so running two characters on one PC is fine.
 
 ### 12. Moodles

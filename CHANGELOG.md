@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.11.7.0
+- **Seconds between updates** for sync plugins is now 30 at first, and can be set from 10 to 180. If you still had the old 3 seconds, it changes to 30. Turn sharing off to see rips right away.
+
 ## 0.11.6.0
 - **Layers.** Choose what shows when a piece is destroyed, for example boots, then socks, then small clothes. Every layer has its own item, dyes and mods, and can be ripped as well. The last one stays on, and it doesn't have to be small clothes. Holes in a piece already show the layer beneath it. Remaking brings them back one at a time, from the bottom up. Needs Glamourer.
 - **Server info bar.** Turn on **Show my gear in the server info bar** for an entry with the condition of all your gear together, or of the most torn piece. Click it to open the window.
