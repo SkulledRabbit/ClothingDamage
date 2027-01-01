@@ -99,6 +99,8 @@ public sealed class Config : IPluginConfiguration
     /// <summary> An entry in the server info bar that opens the window. </summary>
     public bool InfoBar;
     public BarShows BarShows;
+    /// <summary> The entry shows the most torn piece instead of all gear together. </summary>
+    public bool BarWorst;
     /// <summary> Show a panel while the mouse is over the entry. </summary>
     public bool BarFigure = true;
     /// <summary> Show the figure on screen when gear gets low. </summary>

@@ -64,17 +64,21 @@ public sealed partial class InfoBar : IDisposable
         }
     }
 
-    /// <summary> The worst piece is the one to know about. </summary>
+    /// <summary> Clothing counts as a whole, unless the player wants the worst piece. With durability, the lowest item is the one to know about. </summary>
     private string Text()
     {
         var what = _config.BarShows;
         // Say which of the two it is.
         if (what is BarShows.Lower)
-            what = Worst(BarShows.Durability) is { } d && (Worst(BarShows.Clothing) is not { } m || d < m) ? BarShows.Durability : BarShows.Clothing;
-        return Worst(what) is { } worst ? $"{what} {Percent(worst)}" : "Clothing Damage";
+            what = Overall(BarShows.Durability) is { } d && (Overall(BarShows.Clothing) is not { } m || d < m) ? BarShows.Durability : BarShows.Clothing;
+        return Overall(what) is { } all ? $"{what} {Percent(all)}" : "Clothing Damage";
     }
 
-    private float? Worst(BarShows what) => Enumerable.Range(0, 5).Min(i => Value(i, what, false));
+    private float? Overall(BarShows what)
+    {
+        var all = Enumerable.Range(0, 5).Select(i => Value(i, what, false));
+        return what is BarShows.Clothing && !_config.BarWorst ? all.Average() : all.Min();
+    }
 
     /// <summary> Rounded down, so that 100% means nothing is wrong and 0% that it's really gone. </summary>
     private static string Percent(float v) => $"{(int)MathF.Floor(v * 100 + 0.01f)}%";

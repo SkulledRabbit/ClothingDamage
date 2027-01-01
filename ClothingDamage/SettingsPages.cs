@@ -579,10 +579,16 @@ public sealed partial class SettingsWindow
             _save();
         }
         Heading("Server info bar");
-        Check("Show my gear in the server info bar", ref _config.InfoBar, "Adds an entry next to the clock with the condition of your worst piece. Click it to open this window");
+        Check("Show my gear in the server info bar", ref _config.InfoBar, "Adds an entry next to the clock with the condition of your gear. Click it to open this window");
         if (Open(_config.InfoBar))
         {
             ImGui.Indent();
+            var worst = _config.BarWorst ? 1 : 0;
+            if (Pick("Clothing shows", ref worst, "All gear together\0Most torn piece\0", "Together is the average of everything you're wearing, so losing one of four pieces leaves 75%. Durability is always that of the lowest item, because that's the one to repair"))
+            {
+                _config.BarWorst = worst == 1;
+                _save();
+            }
             Check("Show details when I point at it", ref _config.BarFigure, "A figure and the condition of every piece. Pieces turn yellow, then orange and red, and blink once they're destroyed or broken");
             ImGui.Unindent();
         }
